@@ -1,0 +1,5 @@
+add_library(basebench_elf SHARED src/selfstar.c adapter/elf_adapter.c)
+target_include_directories(basebench_elf PUBLIC include PRIVATE src adapter)
+target_link_libraries(basebench_elf PRIVATE m)
+set_target_properties(basebench_elf PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES POSITION_INDEPENDENT_CODE YES)
+install(TARGETS basebench_elf LIBRARY DESTINATION runtime/lib)

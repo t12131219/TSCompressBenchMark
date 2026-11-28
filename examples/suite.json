@@ -1,0 +1,14 @@
+{
+  "cpu_budget": 2,
+  "workers": 2,
+  "cases": [
+    {"name": "elf-block-128", "config": "elf-f64.json", "params": {"block_values": 128}},
+    {"name": "elf-block-512", "config": "elf-f64.json", "params": {"block_values": 512}},
+    {"name": "elf-value-transport", "config": "elf-plus-transport-f64.json"},
+    {"name": "zstd-level-1", "config": "zstd-f64.json", "params": {"level": 1}},
+    {"name": "zstd-level-9", "config": "zstd-f64.json", "params": {"level": 9}},
+    {"name": "hire-serial", "config": "hire-multivariate-f64.json", "params": {"threads": 1}},
+    {"name": "hire-parallel", "config": "hire-multivariate-f64.json"},
+    {"name": "mix-piece-time", "config": "mix-piece-unit-timestamp-f64.json"}
+  ]
+}

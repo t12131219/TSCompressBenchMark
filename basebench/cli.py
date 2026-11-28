@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from . import report, suite
+from .inputs.assessment import InputAssessmentError
+from .runner.execute import append_saved, check, recover, run, seek_saved
+from .runner.series import train
+from .runner.tba import Codec as TbaCodec
+
+ROOT = Path(__file__).resolve().parents[1]
+REGISTRY = ROOT / "configs" / "codecs" / "registry.json"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="basebench")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="list native selections")
+    for name in ("check", "run", "train", "suite", "recover", "report"):
+        p = sub.add_parser(name)
+        key = "--run" if name in {"recover", "report"} else "--config"
+        p.add_argument(key, required=True, type=Path)
+        if name == "run":
+            p.add_argument("--model", type=Path, help="use a saved model or native dictionary")
+        if name == "recover":
+            quality = p.add_mutually_exclusive_group()
+            quality.add_argument("--layers", type=int, help="PBEPLA-RR: number of stored layers to recover")
+            quality.add_argument("--target-epsilon", type=float, help="PBEPLA-RR: requested absolute error bound")
+        if name == "report":
+            view = p.add_mutually_exclusive_group()
+            view.add_argument("--stages", action="store_true", help="export measured stage summaries")
+            view.add_argument("--stage-samples", action="store_true", help="export individual stage observations")
+        if name != "check":
+            p.add_argument("--output", required=True, type=Path)
+    inspect = sub.add_parser("inspect", help="inspect a native PBEPLA-RR or ACTSD frame")
+    inspect.add_argument("--frame", required=True, type=Path)
+    inspect.add_argument("--segments", action="store_true", help="include native segments for each stored layer")
+    prefix = sub.add_parser("prefix", help="extract a native PBEPLA-RR frame prefix")
+    prefix.add_argument("--frame", required=True, type=Path)
+    prefix.add_argument("--layers", required=True, type=int)
+    prefix.add_argument("--output", required=True, type=Path)
+    segment = sub.add_parser("decode-segment", help="decode native uint64 codes from one ACTSD segment")
+    segment.add_argument("--frame", required=True, type=Path)
+    segment.add_argument("--container", required=True, type=int, help="zero-based container index")
+    segment.add_argument("--segment", required=True, type=int, help="zero-based segment index")
+    segment.add_argument("--output", required=True, type=Path)
+    seek = sub.add_parser("seek", help="seek timestamps in a saved Gorilla XORChunk or XOR2Chunk")
+    seek.add_argument("--run", type=Path, required=True)
+    seek.add_argument("--at-unix-ms", type=int, action="append", required=True,
+                      help="Unix-millisecond target; repeat for an ordered sequence of queries")
+    append = sub.add_parser("append", help="append samples to a saved Gorilla XORChunk or XOR2Chunk")
+    append.add_argument("--run", type=Path, required=True)
+    append.add_argument("--config", type=Path, required=True)
+    append.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "list":
+            selections = json.loads(REGISTRY.read_text(encoding="utf-8"))["selections"]
+            result = {"implemented": [row for row in selections if row["status"] == "implemented"],
+                      "pending": [row for row in selections if row["status"] != "implemented"]}
+        elif args.command == "check":
+            result = check(args.config, ROOT)
+        elif args.command == "run":
+            result = run(ROOT, args.config, args.output, model=args.model)
+        elif args.command == "train":
+            result = train(ROOT, args.config, args.output)
+        elif args.command == "suite":
+            result = suite.execute(ROOT, args.config, args.output)
+        elif args.command == "report":
+            result = report.write(args.run, args.output, stages=args.stages, samples=args.stage_samples)
+        elif args.command == "append":
+            result = append_saved(ROOT, args.run, args.config, args.output)
+        elif args.command == "seek":
+            result = seek_saved(ROOT, args.run, args.at_unix_ms)
+        elif args.command == "inspect":
+            frame = args.frame.read_bytes()
+            selection = {b"PBEP": "87", b"ACTS": "88"}.get(frame[:4])
+            if selection is None:
+                raise ValueError("inspect requires a native PBEP or ACTS frame")
+            result = TbaCodec(ROOT, selection).inspect_frame(frame, segments=args.segments)
+        elif args.command == "decode-segment":
+            codes = TbaCodec(ROOT, "88").decode_segment(args.frame.read_bytes(), args.container, args.segment)
+            with args.output.open("xb") as output:
+                output.write(codes)
+            result = {"container": args.container, "segment": args.segment, "rows": len(codes) // 8,
+                      "dtype": "uint64", "bytes": len(codes)}
+        elif args.command == "prefix":
+            frame = TbaCodec(ROOT, "87").extract_prefix(args.frame.read_bytes(), args.layers)
+            with args.output.open("xb") as output:
+                output.write(frame)
+            result = {"layers": args.layers, "frame_bytes": len(frame)}
+        else:
+            result = recover(ROOT, args.run, args.output, layers=args.layers, target_epsilon=args.target_epsilon)
+    except InputAssessmentError as exc:
+        parser.exit(1, f"basebench: {exc.status}: {exc}\n")
+    except (ValueError, RuntimeError, OSError) as exc:
+        parser.exit(1, f"basebench: {exc}\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return int(result.get("status") == "failed")

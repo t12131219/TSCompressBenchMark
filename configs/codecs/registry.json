@@ -1,0 +1,3860 @@
+{
+  "schema": "basebench-codec-registry-v1",
+  "selection_count": 82,
+  "project_count": 29,
+  "selections": [
+    {
+      "id": "1",
+      "algorithm": "ELF",
+      "project": "elf-selfstar-native",
+      "native_target": "selfstar_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "lifecycle",
+        "transport_encode",
+        "transport_decode"
+      ],
+      "source_contract": {
+        "repository": "SElfStar",
+        "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
+        "npy_values": "finite values and signed infinities; NaN is outside the supported lossless domain",
+        "lifecycle": {
+          "dtype": ["float32", "float64"],
+          "first_output": "block end",
+          "encode": "one value at a time followed by finish",
+          "decode": "one value at a time, drain through the end marker",
+          "state": "independent blocks",
+          "example": "examples/elf-lifecycle.json"
+        },
+        "block": {
+          "dtype": [
+            "float32",
+            "float64"
+          ],
+          "columns": 1,
+          "time_axis": "none",
+          "block_values_max": {"float32": 10000, "float64": 10000},
+          "first_output": "block end"
+        },
+        "transport": {
+          "dtype": "float64",
+          "columns": 1,
+          "time_axis": "none",
+          "first_output": "one-value slice",
+          "encoder": "ElfCompressor.compress; INetCompressor.compressAndClose delegates to compress",
+          "decoder": "ElfDecompressor.decompress; INetDecompressor.decompressLast delegates to decompress",
+          "state": "refresh both objects at block boundaries",
+          "payload": "author compressor slices including the reserved leading byte",
+          "recovery_metadata": "packet_lengths in frame.json"
+        }
+      },
+      "example": "examples/elf-f64.json"
+    },
+    {
+      "id": "2",
+      "algorithm": "Elf+",
+      "project": "elf-selfstar-native",
+      "native_target": "selfstar_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "lifecycle",
+        "transport_encode",
+        "transport_decode"
+      ],
+      "source_contract": {
+        "repository": "SElfStar",
+        "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
+        "npy_values": "finite values and signed infinities; NaN is outside the supported lossless domain",
+        "lifecycle": {
+          "dtype": ["float32", "float64"],
+          "first_output": "block end",
+          "encode": "one value at a time followed by finish",
+          "decode": "one value at a time, drain through the end marker",
+          "state": "independent blocks",
+          "example": "examples/elf-plus-lifecycle.json"
+        },
+        "block": {
+          "dtype": [
+            "float32",
+            "float64"
+          ],
+          "columns": 1,
+          "time_axis": "none",
+          "block_values_max": {"float32": 10000, "float64": 10000},
+          "first_output": "block end"
+        },
+        "transport": {
+          "dtype": "float64",
+          "columns": 1,
+          "time_axis": "none",
+          "first_output": "one-value slice",
+          "encoder": "ElfPlusCompressor.compress; INetCompressor.compressAndClose delegates to compress",
+          "decoder": "ElfPlusDecompressor.decompress; INetDecompressor.decompressLast delegates to decompress",
+          "state": "refresh both objects at block boundaries",
+          "payload": "author compressor slices including the reserved leading byte",
+          "recovery_metadata": "packet_lengths in frame.json"
+        }
+      },
+      "example": "examples/elf-plus-f64.json"
+    },
+    {
+      "id": "3",
+      "algorithm": "Elf*",
+      "project": "elf-selfstar-native",
+      "native_target": "selfstar_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "lifecycle"
+      ],
+      "source_contract": {
+        "repository": "SElfStar",
+        "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
+        "npy_values": "finite values and signed infinities; NaN is outside the supported lossless domain",
+        "lifecycle": {
+          "dtype": ["float32", "float64"],
+          "first_output": "block end",
+          "encode": "one value at a time followed by finish",
+          "decode": "one value at a time, drain through the end marker",
+          "state": "independent blocks",
+          "example": "examples/elf-star-lifecycle.json"
+        },
+        "block": {
+          "dtype": [
+            "float32",
+            "float64"
+          ],
+          "columns": 1,
+          "time_axis": "none",
+          "block_values_max": {"float32": 1001, "float64": 10000},
+          "first_output": "block end"
+        }
+      },
+      "example": "examples/elf-star-f64.json"
+    },
+    {
+      "id": "4",
+      "algorithm": "SElf*",
+      "project": "elf-selfstar-native",
+      "native_target": "selfstar_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "lifecycle",
+        "transport_encode",
+        "transport_decode"
+      ],
+      "source_contract": {
+        "repository": "SElfStar",
+        "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
+        "npy_values": "finite values and signed infinities; the first float64 block also preserves 0xfff8000000000000",
+        "lifecycle": {
+          "dtype": ["float32", "float64"],
+          "first_output": "block end",
+          "encode": "one value at a time followed by finish",
+          "decode": "one value at a time, drain through the end marker",
+          "state": "preserve the learned model across blocks; reset for an independent stream",
+          "example": "examples/self-star-lifecycle.json"
+        },
+        "block": {
+          "dtype": [
+            "float32",
+            "float64"
+          ],
+          "columns": 1,
+          "time_axis": "none",
+          "block_values_max": {"float32": 10000, "float64": 10000},
+          "first_output": "block end"
+        },
+        "transport": {
+          "dtype": "float64",
+          "columns": 1,
+          "time_axis": "none",
+          "first_output": "one-value slice",
+          "encoder": "SElfStarCompressor.compress and compressAndClose",
+          "decoder": "SElfStarDecompressor.decompress and decompressLast",
+          "finish": "emit and consume the close marker in the last slice",
+          "state": "refresh both objects and preserve the learned model across blocks",
+          "payload": "author compressor slices including the reserved leading byte",
+          "recovery_metadata": "packet_lengths in frame.json"
+        }
+      },
+      "example": "examples/selfstar-f64.json"
+    },
+    {
+      "id": "5",
+      "algorithm": "Chimp",
+      "project": "chimp-native-v2",
+      "native_target": "basebench_chimp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "lifecycle"
+      ],
+      "example": "examples/chimp-f32.json",
+      "source_contract": {
+        "repository": "chimp",
+        "revision": "320d397157c7e0696b3c64dc1711fc17a3add3da",
+        "dtype": [
+          "float32",
+          "float64"
+        ],
+        "columns": 1,
+        "time_axis": "none",
+        "values": "NPY preserves IEEE bit patterns, including infinities and non-reserved NaNs",
+        "reserved_value": "canonical positive NaN (0x7fc00000 for float32 or 0x7ff8000000000000 for float64) is the end-of-stream sentinel",
+        "window": 1,
+        "batch": "same-width values in independent blocks",
+        "block_values": {"default": 512, "minimum": 1, "author_benchmark": 1000},
+        "empty_input": "one native block with the end marker",
+        "entry": ["Chimp/Chimp32.addValue and close", "ChimpDecompressor.readValue", "ChimpDecompressor32.readPair"],
+        "lifecycle": "append and read one value at a time; close emits a complete block with an end marker",
+        "first_output": "block end"
+      },
+      "presets": [
+        "lifecycle"
+      ]
+    },
+    {
+      "id": "6",
+      "algorithm": "ChimpN",
+      "project": "chimp-native-v2",
+      "native_target": "basebench_chimp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "lifecycle"
+      ],
+      "example": "examples/chimpn-lifecycle.json",
+      "source_contract": {
+        "repository": "chimp",
+        "revision": "320d397157c7e0696b3c64dc1711fc17a3add3da",
+        "dtype": [
+          "float32",
+          "float64"
+        ],
+        "columns": 1,
+        "time_axis": "none",
+        "values": "NPY preserves IEEE bit patterns, including infinities and non-reserved NaNs",
+        "reserved_value": "canonical positive NaN (0x7fc00000 for float32 or 0x7ff8000000000000 for float64) is the end-of-stream sentinel",
+        "window": "power of two in 1..4096",
+        "batch": "same-width values in independent blocks",
+        "block_values": {"default": 512, "minimum": 1, "author_benchmark": 1000},
+        "empty_input": "one native block with the end marker",
+        "entry": ["ChimpN/ChimpN32.addValue and close", "ChimpNDecompressor/ChimpNDecompressor32.readValue"],
+        "lifecycle": "append and read one value at a time; close emits a complete block with an end marker",
+        "first_output": "block end"
+      },
+      "presets": [
+        "lifecycle-128"
+      ]
+    },
+    {
+      "id": "7",
+      "algorithm": "Gorilla / XORChunk",
+      "project": "gorilla-native",
+      "native_target": "basebench_gorilla",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "resume-seek",
+        "seek",
+        "append-saved"
+      ],
+      "profiles": [
+        "gorilla-tv"
+      ],
+      "source_contract": {
+        "entry": "Prometheus chunkenc.NewXORChunk, Appender, Iterator.Seek",
+        "dtype": "float64",
+        "values": "one contiguous value column",
+        "npy_values": "all binary64 bit patterns, including NaN payloads and infinities",
+        "timestamp": "one int64 Unix-millisecond timestamp per row; embedded in native chunk",
+        "chunk_rows_min": 0,
+        "chunk_rows_max": 65535,
+        "append-saved": "XORChunk.Reset followed by Appender on a byte-aligned saved chunk",
+        "resume-seek": "request a new Appender on the same XORChunk; seek advances to the first timestamp at or after the target from the current iterator position"
+      },
+      "example": "examples/gorilla-resume-seek.json"
+    },
+    {
+      "id": "8",
+      "algorithm": "Gorilla XOR2",
+      "project": "gorilla-xor2-native",
+      "native_target": "basebench_xor2",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "resume-seek",
+        "seek",
+        "append-saved"
+      ],
+      "profiles": [
+        "gorilla-xor2-tv-no-st",
+        "gorilla-xor2-tv-st"
+      ],
+      "source_contract": {
+        "entry": "Prometheus chunkenc.NewXOR2Chunk, Reset, Appender, Iterator.Seek",
+        "dtype": "float64",
+        "values": "one contiguous value column",
+        "npy_values": "all binary64 bit patterns, including NaN payloads and infinities",
+        "timestamp": "one int64 Unix-millisecond timestamp per row; embedded in native chunk",
+        "start_timestamp": "optional independent int64 Unix-millisecond axis, embedded in native chunk; zero means absent",
+        "chunk_rows_min": 0,
+        "chunk_rows_max": 65535,
+        "resume-seek": "load native bytes with XOR2Chunk.Reset, then request an Appender; seek advances to the first timestamp at or after the target from the current iterator position"
+      },
+      "example": "examples/gorilla-xor2-start-time-f64.json"
+    },
+    {
+      "id": "9",
+      "algorithm": "ALP（Auto）",
+      "project": "alp-native",
+      "native_target": "alp_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "layout": "contiguous column",
+        "source_entry": "alp::encoder, alp::decoder, alp::rd_encoder, FastLanes FFOR",
+        "container": "ALN2 (BaseBench framing for native vector data)",
+        "vector_rows": 1024,
+        "row_group_max_rows": 102400,
+        "tail_vector": "fill with the first value of the incomplete vector; sample and restore the original rows",
+        "decode_backends": {
+          "float32": [
+            "scalar-unfused",
+            "falp-scalar"
+          ],
+          "float64": [
+            "scalar-unfused",
+            "falp-scalar",
+            "falp-avx2",
+            "falp-avx512bw"
+          ],
+          "applies_to": "ALP decimal vectors; RD uses its own path"
+        }
+      },
+      "example": "examples/alp-f64.json"
+    },
+    {
+      "id": "10",
+      "algorithm": "ALP-RD",
+      "project": "alp-native",
+      "native_target": "alp_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "layout": "contiguous column",
+        "source_entry": "alp::rd_encoder::init, encode, decode; FastLanes FFOR",
+        "container": "ALN2 (BaseBench framing for native vector data)",
+        "vector_rows": 1024,
+        "row_group_max_rows": 102400,
+        "tail_vector": "fill with the first value of the incomplete vector; sample and restore the original rows",
+        "decode_backends": {
+          "float32": [
+            "scalar-unfused",
+            "falp-scalar"
+          ],
+          "float64": [
+            "scalar-unfused",
+            "falp-scalar",
+            "falp-avx2",
+            "falp-avx512bw"
+          ],
+          "applies_to": "ALP decimal vectors; RD uses its own path"
+        }
+      },
+      "example": "examples/alp-rd-f32.json"
+    },
+    {
+      "id": "11",
+      "algorithm": "pcodec / pco",
+      "project": "pcodec-native",
+      "native_target": "pcodec_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "types": [
+          "float16",
+          "float32",
+          "float64",
+          "int8",
+          "uint8",
+          "int16",
+          "uint16",
+          "int32",
+          "uint32",
+          "int64",
+          "uint64"
+        ],
+        "floating_npy_values": "all binary16, binary32 and binary64 bit patterns",
+        "values": "one contiguous value column",
+        "timestamp": "not accepted",
+        "mode_policy": "C11 native auto",
+        "source_entry": "pco::standalone::simple_compress, simple_compress_into and wrapped::FileCompressor",
+        "compression_level": {"minimum": 0, "maximum": 12, "default": 8},
+        "enable_8_bit": {"default": false, "required_for": ["int8", "uint8"]},
+        "routes": [
+          "standalone",
+          "dict",
+          "conv1",
+          "wrapped"
+        ],
+        "modes": {
+          "auto": {}, "classic": {}, "dict": {},
+          "int_mult": {"parameter": "int_base"},
+          "float_mult": {"parameter": "float_base"},
+          "float_quant": {"parameter": "quant_bits"}
+        },
+        "delta_strategies": {
+          "auto": {}, "none": {}, "lookback": {},
+          "consecutive": {"parameter": "delta_order", "minimum": 0, "maximum": 7},
+          "conv1": {"parameter": "conv1_order"}
+        },
+        "conv1_order": {
+          "conv1_default": 6,
+          "minimum": 0,
+          "maximum": 32,
+          "max_value_bits": 32,
+          "example": "examples/pcodec-conv1-f32.json"
+        },
+        "uniform_type": {"default": false, "formats": ["standalone", "dict", "conv1"]},
+        "paging": {
+          "equal_pages_up_to": "page_rows",
+          "exact_page_lengths": "page_counts",
+          "default_page_rows": 262144,
+          "max_page_rows": 16777216,
+          "standalone_formats": {"one_chunk_per_page": true, "allow_empty": true},
+          "wrapped": {"max_chunk_rows": 16777216, "allow_empty": false},
+          "example": "examples/pcodec-wrapped-multipage-f32.json"
+        }
+      },
+      "example": "examples/pcodec-f16.json"
+    },
+    {
+      "id": "12",
+      "algorithm": "Serf-XOR",
+      "project": "serf-xor-fixed",
+      "native_target": "serf_xor_fixed",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "incremental_encode",
+        "decode"
+      ],
+      "source_contract": {
+        "source_entry": "SerfXORCompressor and SerfXORCompressor32: AddValue, Close, compressed_bytes_last_block; matching Decompress",
+        "state": "retain compressor and decompressor state across blocks",
+        "block_values": [1, 65535],
+        "types": [
+          "float32",
+          "float64"
+        ],
+        "values": "one contiguous value column",
+        "timestamp": "not accepted",
+        "block_rows_max": 65535,
+        "epsilon": "requested quantization tolerance; report observed reconstruction error"
+      },
+      "example": "examples/serf-xor-append-f64.json"
+    },
+    {
+      "id": "13",
+      "algorithm": "Serf-Qt",
+      "project": "serf-qt-fixed",
+      "native_target": "serf_qt_fixed",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "incremental_encode",
+        "decode"
+      ],
+      "source_contract": {
+        "source_entry": "SerfQtCompressor and SerfQtCompressor32: AddValue, Close, compressed_bytes; matching Decompress",
+        "state": "initialize each block independently",
+        "block_values": [1, 65535],
+        "types": [
+          "float32",
+          "float64"
+        ],
+        "values": "one contiguous value column",
+        "timestamp": "not accepted",
+        "block_rows_max": 65535,
+        "epsilon": "requested quantization tolerance; report observed reconstruction error"
+      },
+      "example": "examples/serf-qt-append-f32.json"
+    },
+    {
+      "id": "14",
+      "algorithm": "NeaTS",
+      "project": "neats-native",
+      "native_target": "nts_port",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "point_access",
+        "range_access"
+      ],
+      "source_contract": {
+        "source": {
+          "project": "NeaTS",
+          "revision": "2d804ff492e45222e841dc1a50904476fa64f4a0",
+          "entry": [
+            "main_simd.cpp",
+            "NeaTS.hpp"
+          ]
+        },
+        "dtype": "int64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "prepare": "add 2**(bpc-1) - min(0, window minimum); require int64 core input",
+        "recover": "subtract stored offset after decoding or querying",
+        "model_types": [
+          "double",
+          "float",
+          "double"
+        ],
+        "bpc": "2..32",
+        "backend": [
+          "scalar",
+          "simd"
+        ],
+        "quality": "report observed int64 error",
+        "native_payload": "NeaTS serialization",
+        "delivery": "NTI2",
+        "query": {
+          "point_indices": "indices in window coordinates; result in request order",
+          "row_range": "half-open range within window",
+          "range_backend": "upstream simd_scan"
+        }
+      },
+      "input_dtypes": [
+        "int64"
+      ],
+      "input_columns": "one",
+      "decode_backends": [
+        "scalar",
+        "simd"
+      ],
+      "value_preparation": "minimum_shift",
+      "presets": [
+        "scalar"
+      ]
+    },
+    {
+      "id": "15",
+      "algorithm": "LeaTS",
+      "project": "neats-native",
+      "native_target": "nts_port",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "point_access"
+      ],
+      "source_contract": {
+        "source": {
+          "project": "NeaTS",
+          "revision": "2d804ff492e45222e841dc1a50904476fa64f4a0",
+          "entry": [
+            "LeaTS.cpp",
+            "LeaTS.hpp"
+          ]
+        },
+        "dtype": "int64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "prepare": "direct",
+        "recover": "decode original value domain using the upstream scalar, SIMD or point entry",
+        "model_types": [
+          "double",
+          "float",
+          "float"
+        ],
+        "bpc": "2..32",
+        "backend": [
+          "scalar",
+          "simd"
+        ],
+        "quality": "report observed int64 error",
+        "native_payload": "model and residuals",
+        "delivery": "NTI2",
+        "query": {
+          "point_indices": "indices in window coordinates; result in request order"
+        }
+      },
+      "input_dtypes": [
+        "int64"
+      ],
+      "input_columns": "one",
+      "decode_backends": [
+        "scalar",
+        "simd"
+      ],
+      "value_preparation": "direct",
+      "presets": [
+        "scalar"
+      ]
+    },
+    {
+      "id": "16",
+      "algorithm": "FPC (Burtscher 1.1)",
+      "project": "fpc-burtscher",
+      "native_target": "fpc_adapter",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "repository": "fpc-burtscher",
+        "revision": "FPC 1.1",
+        "entry": ["fpc.c:Compress", "fpc.c:Decompress"],
+        "native_payload": "FPC 1.1 FILE stream",
+        "frame": "FPC1",
+        "types": [
+          "float64"
+        ],
+        "values": "one contiguous value column of binary64 bit patterns; NPY preserves nonfinite words and NaN payloads",
+        "timestamp": "not accepted",
+        "level": "0..24"
+      },
+      "example": "examples/fpc-f64.json"
+    },
+    {
+      "id": "17",
+      "algorithm": "TSXor",
+      "project": "tsx-native",
+      "native_target": "tsx_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "online"
+      ],
+      "source_contract": {
+        "repository": "TSXor",
+        "revision": "bdb19021751cbfa314376afeb948b317f469424a",
+        "entry": ["CompressorTSXor::addValue", "CompressorTSXor::close", "DecompressorTSXor::hasNext"],
+        "types": [
+          "float64"
+        ],
+        "values": "row-major contiguous binary64 matrix",
+        "columns": [1, 2147483647],
+        "npy_values": "all binary64 bit patterns, including NaN payloads and infinities",
+        "single/multivariate": "supported",
+        "timestamp": "required nonzero Unix seconds, converted exactly from window timestamps in Unix milliseconds",
+        "block_timestamp": "optional Unix seconds; defaults to the first timestamp; first delta is uint32 excluding 16383",
+        "window": "fixed at 127",
+        "online": "append rows in order; first recoverable frame at finish"
+      },
+      "example": "examples/tsx-timestamp-f64.json",
+      "timestamp_example": "examples/tsx-timestamp-f64.json",
+      "online_example": "examples/tsx-timestamp-online.json",
+      "block_timestamp_example": "examples/tsx-block-timestamp.json",
+      "presets": [
+        "online"
+      ]
+    },
+    {
+      "id": "18",
+      "algorithm": "Sprintz-Delta",
+      "project": "Sprintz-family",
+      "native_target": "repaired_codec",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "query"
+      ],
+      "source_contract": {
+        "revision": "a056cdb67d049669875ab5487359aca99ae873ea",
+        "predictor": "delta",
+        "dtype": [
+          "uint8",
+          "uint16"
+        ],
+        "layout": "row-major",
+        "query": {
+          "entry": "query_rowmajor_delta_rle",
+          "dtype": [
+            "uint8",
+            "uint16"
+          ],
+          "operations": [
+            "MaxQuery",
+            "SumQuery"
+          ],
+          "backend": "AVX2 with generic packing",
+          "parameter": "native_query"
+        },
+        "columns": [
+          1,
+          128
+        ],
+        "timestamp": false,
+        "message_bytes": {
+          "default": 65536,
+          "max_auto": 16777216
+        },
+        "paths": [
+          "auto",
+          "generic",
+          "lowdim"
+        ],
+        "lowdim_max_columns": {
+          "8": 4,
+          "16": 2
+        },
+        "packing": [
+          "lowdim",
+          "generic"
+        ],
+        "backend": "avx2",
+        "native_threads": 1,
+        "native_payload": "Sprintz RLE",
+        "frame": "SFB2 or SFB3",
+        "recovery": "bit-exact"
+      },
+      "presets": [
+        "generic-query"
+      ]
+    },
+    {
+      "id": "19",
+      "algorithm": "Sprintz-FIRE",
+      "project": "Sprintz-family",
+      "native_target": "repaired_codec",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "query"
+      ],
+      "source_contract": {
+        "revision": "a056cdb67d049669875ab5487359aca99ae873ea",
+        "predictor": "fire",
+        "dtype": [
+          "uint8",
+          "uint16"
+        ],
+        "layout": "row-major",
+        "query": {
+          "entry": "query_rowmajor_xff_rle",
+          "dtype": [
+            "uint8",
+            "uint16"
+          ],
+          "operations": [
+            "MaxQuery",
+            "SumQuery"
+          ],
+          "backend": "AVX2 with generic packing",
+          "parameter": "native_query"
+        },
+        "columns": [
+          1,
+          128
+        ],
+        "timestamp": false,
+        "message_bytes": {
+          "default": 65536,
+          "max_auto": 16777216
+        },
+        "paths": [
+          "auto",
+          "generic",
+          "lowdim"
+        ],
+        "lowdim_max_columns": {
+          "8": 4,
+          "16": 2
+        },
+        "packing": [
+          "lowdim",
+          "generic"
+        ],
+        "backend": "avx2",
+        "native_threads": 1,
+        "native_payload": "Sprintz RLE",
+        "frame": "SFB2 or SFB3",
+        "recovery": "bit-exact"
+      },
+      "presets": [
+        "generic-query"
+      ]
+    },
+    {
+      "id": "20",
+      "algorithm": "Sprintz-Delta-Huffman",
+      "project": "Sprintz-family",
+      "native_target": "repaired_codec",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "revision": "580c4f085381f31b1ad669525ed04e63cbc385f3",
+        "predictor": "delta",
+        "dtype": [
+          "uint8",
+          "uint16"
+        ],
+        "layout": "row-major",
+        "columns": [
+          1,
+          128
+        ],
+        "timestamp": false,
+        "message_bytes": {
+          "default": 65536,
+          "max_auto": 16777216
+        },
+        "paths": [
+          "auto"
+        ],
+        "lowdim_max_columns": {
+          "8": 4,
+          "16": 2
+        },
+        "packing": [
+          "lowdim",
+          "generic"
+        ],
+        "backend": "avx2",
+        "native_threads": 1,
+        "native_payload": "Sprintz RLE with Huff0 wrapping",
+        "frame": "SFB2 or SFB3",
+        "recovery": "bit-exact",
+        "repository": "lzbench-sprintz-author",
+        "entry": "_lzbench/compressors.cpp"
+      },
+      "presets": []
+    },
+    {
+      "id": "21",
+      "algorithm": "Sprintz-FIRE-Huffman",
+      "project": "Sprintz-family",
+      "native_target": "repaired_codec",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "revision": "580c4f085381f31b1ad669525ed04e63cbc385f3",
+        "predictor": "fire",
+        "dtype": [
+          "uint8",
+          "uint16"
+        ],
+        "layout": "row-major",
+        "columns": [
+          1,
+          128
+        ],
+        "timestamp": false,
+        "message_bytes": {
+          "default": 65536,
+          "max_auto": 16777216
+        },
+        "paths": [
+          "auto"
+        ],
+        "lowdim_max_columns": {
+          "8": 4,
+          "16": 2
+        },
+        "packing": [
+          "lowdim",
+          "generic"
+        ],
+        "backend": "avx2",
+        "native_threads": 1,
+        "native_payload": "Sprintz RLE with Huff0 wrapping",
+        "frame": "SFB2 or SFB3",
+        "recovery": "bit-exact",
+        "repository": "lzbench-sprintz-author",
+        "entry": "_lzbench/compressors.cpp"
+      },
+      "presets": []
+    },
+    {
+      "id": "28",
+      "algorithm": "FSE",
+      "project": "FiniteStateEntropy",
+      "native_target": "entropy_reference",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "table_train",
+        "table_encode",
+        "table_decode",
+        "symbols16"
+      ],
+      "profiles": [
+        "entropy-fec1"
+      ],
+      "source_contract": {
+        "source_entry": "FSE_compress2 and FSE_decompress; FSE_compressU16 and FSE_decompressU16; native CTable and DTable",
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column serialized as native little-endian bytes",
+        "time_axis": "not accepted",
+        "block_bytes": 32768,
+        "native_adapter": "FiniteStateEntropy",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": {
+          "max_symbol": [
+            0,
+            255
+          ],
+          "max_symbol_zero": "native alphabet maximum (255)",
+          "table_log": [0, 12],
+          "operation": [
+            "block",
+            "table",
+            "symbols16"
+          ]
+        },
+        "symbols16": {
+          "dtype": "uint16",
+          "layout": "one contiguous value column",
+          "max_symbol": [0, 286],
+          "max_symbol_zero": "native alphabet maximum (286)",
+          "table_log": [0, 13],
+          "native_adapter": "FSE_compressU16 and FSE_decompressU16"
+        },
+        "shared_table": {
+          "training": "independent 1–32768 byte window",
+          "native_model": "ETB1",
+          "delivery": "model and native table-coded blocks with lengths in block headers",
+          "decoder": "native table loaded from delivered bytes"
+        }
+      },
+      "presets": [
+        "table-log-9"
+      ]
+    },
+    {
+      "id": "29",
+      "algorithm": "Huff0 / Huff (HUF)",
+      "project": "FiniteStateEntropy",
+      "native_target": "entropy_reference",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "table_train",
+        "table_encode",
+        "table_decode"
+      ],
+      "profiles": [
+        "entropy-fec1"
+      ],
+      "source_contract": {
+        "source_entry": "HUF_compress1X and HUF_compress2; matching native decoders; HUF CTable and DTable",
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column serialized as native little-endian bytes",
+        "time_axis": "not accepted",
+        "block_bytes": 32768,
+        "native_adapter": "FiniteStateEntropy",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": {
+          "max_symbol": [
+            0,
+            255
+          ],
+          "max_symbol_zero": "native alphabet maximum (255)",
+          "table_log": [0, 12],
+          "huffman_streams": [
+            1,
+            4
+          ],
+          "operation": [
+            "block",
+            "table"
+          ]
+        },
+        "block_streams": "1 or 4, defaults to 4; FEC1 records the native compressed block type",
+        "shared_table": {
+          "training": "independent 1–32768 byte window",
+          "native_model": "ETB1",
+          "delivery": "model and native table-coded blocks with lengths in block headers",
+          "decoder": "native table loaded from delivered bytes"
+        }
+      },
+      "presets": [
+        "table-log-9"
+      ]
+    },
+    {
+      "id": "30",
+      "algorithm": "ZLIBH",
+      "project": "FiniteStateEntropy",
+      "native_target": "entropy_reference",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "profiles": [
+        "entropy-fec1"
+      ],
+      "source_contract": {
+        "source_entry": "ZLIBH_compress and ZLIBH_decompress",
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column serialized as native little-endian bytes",
+        "time_axis": "not accepted",
+        "block_bytes": 32768,
+        "native_adapter": "FiniteStateEntropy",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        }
+      }
+    },
+    {
+      "id": "31",
+      "algorithm": "ZFP",
+      "project": "zfp-native",
+      "native_target": "zfp_native_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "strided_field_encode",
+        "array_read",
+        "array_update",
+        "array_flush",
+        "array_import",
+        "array_export"
+      ],
+      "source_contract": {
+        "types": [
+          "int32",
+          "int64",
+          "float32",
+          "float64"
+        ],
+        "values": "homogeneous field; a vector or row-major table by default, or one to four explicit axis lengths",
+        "timestamp": "not accepted",
+        "modes": [
+          "reversible",
+          "rate",
+          "precision",
+          "accuracy",
+          "expert"
+        ],
+        "parameter": "rate in bits/value; precision in integer bits; accuracy a positive absolute float tolerance",
+        "execution": "serial encode/decode; OpenMP encode with serial decode; CUDA encode/decode for fixed-rate fields of at most three axes",
+        "field_strides": {
+          "layout": "Signed scalar-element strides, one per axis; zero selects the contiguous stride. CUDA host fields require contiguous storage without padding.",
+          "prepare": "copy logical values in first-axis-fastest order into the requested memory layout; record separately from encoding",
+          "recovery": "contiguous logical window; native payload does not depend on memory strides",
+          "example": "examples/zfp-strided-f64.json"
+        },
+        "expert": {
+          "layout": "one- to four-dimensional field, first axis fastest in the logical window",
+          "parameter": "minbits, maxbits, maxprec and minexp passed to zfp_stream_set_params",
+          "native_payload": "ZFP full header with scalar type, field dimensions, and expert settings, followed by compressed blocks"
+        },
+        "array": {
+          "dtype": [
+            "float32",
+            "float64"
+          ],
+          "time_axis": "none",
+          "layout": "1–4 axes, first axis fastest; optional field_shape",
+          "mode": "fixed rate with word-aligned blocks",
+          "cache": "native dirty-block cache",
+          "updates": "flat index and scalar in the input type",
+          "read_ranges": "half-open flat index ranges",
+          "prepare": "direct",
+          "native_payload": "ZFP compressed array storage",
+          "delivery": "ZPA1 for the window shape; ZPA2 for an explicit field_shape",
+          "example": "examples/zfp-array-4d-f64.json"
+        }
+      },
+      "presets": [
+        "expert"
+      ]
+    },
+    {
+      "id": "32",
+      "algorithm": "Brotli",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "stream_encode",
+        "stream_decode",
+        "stream_encode_fragments",
+        "dictionary_reuse"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "block_bytes",
+          "dictionary_type",
+          "fragment_bytes",
+          "level",
+          "lgblock",
+          "mode",
+          "operation",
+          "variant",
+          "window",
+          "dictionary_prefix_bytes",
+          "model"
+        ],
+        "dictionary": {
+          "native_input": "raw shared dictionary or supplied native model",
+          "delivery": "dictionary bytes followed by native payload",
+          "preparation": "separately measured initialization for each direction"
+        },
+        "stream": {
+          "mode": "frame",
+          "operation": "stream",
+          "state": "one native stream for the full window; explicit finish",
+          "delivery": "native frame bytes, metadata for dictionary and output length"
+        },
+        "stream_fragments": {
+          "operation": "stream",
+          "parameter": "fragment_bytes",
+          "state": "fresh encoders with cumulative stream offsets; flush each predecessor and finish only the last fragment",
+          "delivery": "one native stream with byte-aligned fragments and no fragment directory",
+          "decoder": "one native stream decoder"
+        }
+      },
+      "presets": [
+        "dictionary-prefix",
+        "text-stream"
+      ]
+    },
+    {
+      "id": "33",
+      "algorithm": "Bzip2",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "stream_encode",
+        "stream_decode"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "block_bytes",
+          "level",
+          "operation",
+          "small",
+          "variant",
+          "work_factor"
+        ],
+        "stream": {
+          "mode": "frame",
+          "operation": "stream",
+          "state": "one native stream for the full window; explicit finish",
+          "delivery": "native frame bytes, metadata for dictionary and output length"
+        }
+      },
+      "presets": [
+        "small-memory"
+      ]
+    },
+    {
+      "id": "34",
+      "algorithm": "DEFLATE（libdeflate）",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "zlib_block",
+        "gzip_block"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "block_variants": {
+          "raw": "unwrapped DEFLATE, the default",
+          "zlib": "one native zlib member per block",
+          "gzip": "one native gzip member per block"
+        },
+        "parameters": [
+          "block_bytes",
+          "level",
+          "operation",
+          "variant"
+        ]
+      }
+    },
+    {
+      "id": "35",
+      "algorithm": "LZ4",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "continuation_encode",
+        "continuation_decode",
+        "fast_block",
+        "hc_block",
+        "frame_encode",
+        "frame_decode",
+        "frame_dictionary_reuse",
+        "block_dictionary_reuse"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "continuation": {
+          "entry": [
+            "LZ4_loadDict",
+            "LZ4_compress_fast_continue",
+            "LZ4_compress_HC_continue",
+            "LZ4_decompress_safe_usingDict"
+          ],
+          "input": "byte stream with an initial dictionary prefix and subsequent blocks",
+          "state": "previous 64 KiB retained across blocks in the same session",
+          "native_payload": "LZ4 blocks",
+          "delivery": "L4C1 header, block directory, and dictionary prefix"
+        },
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "acceleration",
+          "auto_flush",
+          "block_bytes",
+          "block_checksum",
+          "block_mode",
+          "block_size_id",
+          "checksum",
+          "content_size",
+          "dictionary_id",
+          "dictionary_prefix_bytes",
+          "favor_decode_speed",
+          "level",
+          "model",
+          "operation",
+          "variant"
+        ],
+        "dictionary_block": {
+          "input": "contiguous byte window and a raw dictionary file or a prefix of the window",
+          "variants": ["fast", "hc"],
+          "prepare": "load the same dictionary for every independent block; use its last 65536 bytes",
+          "encode": "LZ4_compress_fast_continue or LZ4_compress_HC_continue",
+          "decode": "LZ4_decompress_safe_usingDict",
+          "delivery": "dictionary bytes followed by raw LZ4 blocks; metadata records dictionary and block lengths"
+        },
+        "dictionary_frame": {
+          "input": "contiguous byte window and a raw dictionary file or a prefix of the window",
+          "prepare": "LZ4F_createCDict uses at most the last 65536 bytes of the dictionary",
+          "encode": "LZ4F_compressBegin_usingCDict, LZ4F_compressUpdate, LZ4F_compressEnd",
+          "decode": "LZ4F_decompress_usingDict",
+          "block_modes": ["linked", "independent"],
+          "native_payload": "LZ4 frame; all independent blocks can use the shared dictionary",
+          "delivery": "raw dictionary bytes followed by the LZ4 frame; frame metadata stores the dictionary size"
+        },
+        "stream": {
+          "mode": "frame",
+          "operation": "stream",
+          "state": "one native stream for the full window; explicit finish",
+          "delivery": "native frame bytes, metadata for dictionary and output length"
+        }
+      },
+      "presets": [
+        "fast-continuation",
+        "frame",
+        "hc-block"
+      ]
+    },
+    {
+      "id": "36",
+      "algorithm": "LZSSE2",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "block_bytes",
+          "level",
+          "operation",
+          "variant"
+        ]
+      }
+    },
+    {
+      "id": "37",
+      "algorithm": "LZSSE8",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "fast_block"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "block_bytes",
+          "level",
+          "operation",
+          "variant"
+        ]
+      },
+      "presets": [
+        "fast"
+      ]
+    },
+    {
+      "id": "38",
+      "algorithm": "Snappy",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "levelled_block"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "compression_levels": {
+          "0": "native default (1)",
+          "1": "Snappy RawCompress level 1",
+          "2": "Snappy RawCompress level 2"
+        },
+        "parameters": [
+          "block_bytes",
+          "level",
+          "operation",
+          "variant"
+        ]
+      }
+    },
+    {
+      "id": "39",
+      "algorithm": "XZ / LZMA2",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "stream_encode",
+        "stream_decode",
+        "filter_chain",
+        "multithreaded_stream"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "block_bytes",
+          "block_size",
+          "check",
+          "depth",
+          "dict_size",
+          "filter0",
+          "filter0_distance",
+          "filter0_offset",
+          "filter1",
+          "filter1_distance",
+          "filter1_offset",
+          "filter2",
+          "filter2_distance",
+          "filter2_offset",
+          "lc",
+          "level",
+          "lp",
+          "lzma_mode",
+          "match_finder",
+          "memory_limit",
+          "nice_len",
+          "operation",
+          "pb",
+          "preset",
+          "threads",
+          "timeout_ms",
+          "variant"
+        ],
+        "stream": {
+          "mode": "frame",
+          "operation": "stream",
+          "state": "one native stream for the full window; explicit finish",
+          "delivery": "native frame bytes, metadata for dictionary and output length"
+        },
+        "native_threading": {
+          "encode": "configured native workers; observed worker jobs recorded",
+          "decode": "native XZ workers"
+        }
+      },
+      "presets": [
+        "delta"
+      ]
+    },
+    {
+      "id": "40",
+      "algorithm": "Zstandard",
+      "project": "lzbench-native",
+      "native_target": "lzbench_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "stream_encode",
+        "stream_decode",
+        "dictionary_train",
+        "dictionary_reuse",
+        "multithreaded_encode",
+        "magicless_frame"
+      ],
+      "profiles": [
+        "byte-blocks"
+      ],
+      "source_contract": {
+        "dtype": "any numeric scalar",
+        "values": "one contiguous value column",
+        "time_axis": "not accepted",
+        "block_bytes": 65536,
+        "native_adapter": "lzbench-native",
+        "native_input": {
+          "dtype": "byte",
+          "layout": "contiguous bytes",
+          "time_axis": "none"
+        },
+        "table_serialization": {
+          "params": {
+            "serialization": "row-major"
+          },
+          "layout": "homogeneous typed columns in row order, little endian",
+          "operation": "framework serialization"
+        },
+        "parameters": [
+          "block_bytes",
+          "checksum",
+          "content_size",
+          "job_size",
+          "level",
+          "operation",
+          "pledged_size",
+          "dictionary_type",
+          "reference_prefix",
+          "strategy",
+          "variant",
+          "window_log",
+          "workers",
+          "dictionary_prefix_bytes",
+          "model"
+        ],
+        "frame_variants": {
+          "frame": "standard Zstandard frame",
+          "magicless": "Zstandard frame without the initial magic number; format is saved in frame metadata"
+        },
+        "dictionary": {
+          "native_input": "raw shared dictionary or supplied native model",
+          "content_types": {"0": "auto", "1": "raw content", "2": "full Zstandard dictionary"},
+          "reference_prefix": "attach bytes via the native single-frame prefix API before each frame; raw content by default",
+          "delivery": "dictionary bytes followed by native payload",
+          "preparation": "separately measured initialization for each direction"
+        },
+        "stream": {
+          "mode": "frame",
+          "operation": "stream",
+          "state": "one native stream for the full window; explicit finish",
+          "delivery": "native frame bytes, metadata for dictionary and output length"
+        },
+        "native_threading": {
+          "encode": "configured native workers; observed worker jobs recorded",
+          "decode": "serial"
+        }
+      },
+      "presets": [
+        "two-workers"
+      ]
+    },
+    {
+      "id": "41",
+      "algorithm": "ABBA",
+      "project": "abba-family-native",
+      "native_target": "abba_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "configurable_clustering",
+        "patched_reconstruction"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "abba",
+          "revision": "614d56841cd2f1c2925cea4d2c2648a7b2ac791d",
+          "entry": [
+            "ABBA.py",
+            "examples/UCRClassificationArchive.py"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "center and standardize as in examples/UCRClassificationArchive.py; segment and cluster (length, increment) pairs",
+        "recover": "quantize symbol lengths and reconstruct segments; apply the stored inverse scaling and preserve the resulting sample count",
+        "first_output": "window end",
+        "delivery": [
+          "ABF1",
+          "ABF2"
+        ],
+        "clustering": {
+          "entry": "af_abba_encode",
+          "methods": [
+            "kmeans",
+            "incremental"
+          ],
+          "scl": {"0": "cluster increments with Ckmeans", "inf": "cluster lengths with Ckmeans",
+                  "positive_finite": "cluster scaled lengths and increments with k-means++ and Elkan iteration"},
+          "symbol_order": "descending frequency; first occurrence breaks ties",
+          "delivery": "ABF1/ABF2 centers and symbols"
+        },
+        "patches": {
+          "entry": "af_abba_encode / af_decode_patches",
+          "delivery": "ABP1 wrapping ABF1/ABF2, per-symbol mean patch values",
+          "recovery": "rounded center lengths; output count may change"
+        }
+      }
+    },
+    {
+      "id": "42",
+      "algorithm": "fABBA",
+      "project": "abba-family-native",
+      "native_target": "abba_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "fillna",
+        "partitioned_segmentation",
+        "patched_reconstruction"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "fabba",
+          "revision": "d8727ecffd6232308898d7bcb2415187ab456c57",
+          "entry": [
+            "fabba.py"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite or NaN with explicit fillm",
+        "prepare": "segment the original value domain; sort and aggregate (length, increment) pairs",
+        "recover": "quantize symbol lengths, reconstruct segments from the starting value and preserve the resulting sample count",
+        "first_output": "window end",
+        "delivery": [
+          "ABF1",
+          "ABF2"
+        ],
+        "fillna": {
+          "entry": "af_fabba_fill",
+          "methods": [
+            "zero",
+            "mean",
+            "median",
+            "ffill",
+            "bfill"
+          ],
+          "stage": "native preparation before encoding",
+          "quality_reference": "filled finite series"
+        },
+        "partitioned_segmentation": {
+          "source_entry": "fABBA.parallel_compress",
+          "entry": "af_fabba_encode",
+          "parameters": ["partition", "partition_rate"],
+          "threads": "optional native segmentation workers; serial aggregation and decode",
+          "layout": "consecutive partitions share one endpoint; aggregate once after concatenation"
+        },
+        "patches": {
+          "entry": "af_fabba_encode / af_decode_patches",
+          "delivery": "ABP1 wrapping ABF1/ABF2, per-symbol mean patch values",
+          "recovery": "rounded center lengths; output count may change"
+        }
+      }
+    },
+    {
+      "id": "43",
+      "algorithm": "QABBA",
+      "project": "abba-family-native",
+      "native_target": "abba_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "train",
+        "multi_series_train",
+        "configurable_clustering",
+        "symbol_byte_compression"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "qabba",
+          "revision": "abfd22739b8a2d625f1538a7de9abe3a55f04471",
+          "entry": [
+            "qabba.py",
+            "symbol_codecs.py"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "float64; NaN handled by fill_value before segmentation",
+        "prepare": "segment original values after filling; scale piece features for digitization and quantize centers independently",
+        "recover": "interpolate from the original start value and symbol lengths and increments, preserving the reconstructed sample count",
+        "first_output": "window end",
+        "delivery": [
+          "QAF1",
+          "QSB1"
+        ],
+        "train": {
+          "input": "separate value window",
+          "entry": "af_qabba_codebook_fit_series",
+          "model": "QCB2 codebook",
+          "encode": "load QCB2 with af_qabba_codebook_load, then call af_qabba_codebook_encode_at; the frame carries the model needed for recovery"
+        },
+        "training_series": {
+          "input": "separate float64 series, total <=4096 values",
+          "entry": "af_qabba_codebook_fit_series",
+          "digitizers": [
+            "agg",
+            "kmeans",
+            "sampled-kmeans"
+          ],
+          "execution": "parallel segmentation by series; shared digitizer fit",
+          "delivery": "QCB2"
+        },
+        "clustering": {
+          "entry": "af_qabba_encode",
+          "methods": [
+            "agg",
+            "kmeans",
+            "sampled-kmeans"
+          ],
+          "kmeans_initialization": "one KMeans++ initialization with a 32-bit seed",
+          "sampling": "fit selected pieces in input order, assign the remaining pieces and recompute centers across all pieces",
+          "delivery": "QAF1 centers and symbols"
+        },
+        "symbol_storage": {
+          "entry": "af_qabba_symbol_ids / af_qabba_symbol_bytes",
+          "modes": [
+            "fixed",
+            "zlib",
+            "gzip",
+            "bz2",
+            "lzma",
+            "zstd"
+          ],
+          "layout": "little endian IDs; quantized QAF1 center model unchanged",
+          "delivery": "QSB1 for byte compressors; QAF1 for fixed"
+        }
+      }
+    },
+    {
+      "id": "44",
+      "algorithm": "CAMEO",
+      "project": "cameo-native",
+      "native_target": "cameo_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "compression/line_simplification.py",
+            "compression/lpc/cameo.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "optional complete kappa-row prefix through LineSimplification.compress; score removals by autocorrelation on the original input scale",
+        "recover": "linear interpolation between retained working-series values by window row index",
+        "first_output": "window end",
+        "delivery": "CAM1",
+        "native_threads": "serial"
+      }
+    },
+    {
+      "id": "45",
+      "algorithm": "CAMEO-AGG",
+      "project": "cameo-native",
+      "native_target": "cameo_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "hp_agg_cameo.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "score removals by autocorrelation of complete kappa-row means",
+        "recover": "linear interpolation between retained working-series values by window row index",
+        "first_output": "window end",
+        "delivery": "CAM1",
+        "native_threads": "serial"
+      }
+    },
+    {
+      "id": "46",
+      "algorithm": "CAMEO-FG",
+      "project": "cameo-native",
+      "native_target": "cameo_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "fg_cameo.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "score removals by autocorrelation on the original input scale",
+        "recover": "linear interpolation between retained working-series values by window row index",
+        "first_output": "window end",
+        "delivery": "CAM1",
+        "native_threads": "serial or OpenMP candidate scoring"
+      }
+    },
+    {
+      "id": "47",
+      "algorithm": "CAMEO-FG-AGG",
+      "project": "cameo-native",
+      "native_target": "cameo_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "fg_agg_cameo.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "score removals by autocorrelation of complete kappa-row means",
+        "recover": "linear interpolation between retained working-series values by window row index",
+        "first_output": "window end",
+        "delivery": "CAM1",
+        "native_threads": "serial or OpenMP candidate scoring"
+      }
+    },
+    {
+      "id": "48",
+      "algorithm": "VW",
+      "project": "cameo-other",
+      "native_target": "cameo_other_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "compression/line_simplification.py",
+            "compression/lpc/vw.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "optional complete kappa-row prefix; triangle area and autocorrelation on the original value scale",
+        "recover": "linear interpolation using retained points from the working series",
+        "first_output": "window end",
+        "delivery": "COF1"
+      }
+    },
+    {
+      "id": "49",
+      "algorithm": "PIP",
+      "project": "cameo-other",
+      "native_target": "cameo_other_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "compression/line_simplification.py",
+            "compression/lpc/pip.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "optional complete kappa-row prefix; vertical distance on input points and autocorrelation on the working series",
+        "recover": "linear interpolation using retained points from the working series",
+        "first_output": "window end",
+        "delivery": "COF1"
+      }
+    },
+    {
+      "id": "50",
+      "algorithm": "TP",
+      "project": "cameo-other",
+      "native_target": "cameo_other_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "compression/line_simplification.py",
+            "compression/lpc/tp.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "optional complete kappa-row prefix; turning point selection with incremental autocorrelation updates",
+        "recover": "linear interpolation using retained values from the working series",
+        "first_output": "window end",
+        "delivery": "COF1"
+      }
+    },
+    {
+      "id": "51",
+      "algorithm": "SWAB",
+      "project": "cameo-other",
+      "native_target": "cameo_other_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "bottom_up"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "compression/line_simplification.py",
+            "compression/lpc/swab.pyx"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "point selection using root sum of squared linear-fit residuals",
+        "operation": {
+          "swab": "optional complete kappa-row prefix, then sliding windows with bottom-up merging",
+          "bottom_up": "adjacent pairs over the entire window, including a final singleton when needed"
+        },
+        "recover": "linear interpolation from row zero through the final retained row",
+        "first_output": "window end",
+        "delivery": "COF1"
+      }
+    },
+    {
+      "id": "53",
+      "algorithm": "DCT",
+      "project": "cameo-other",
+      "native_target": "cameo_other_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "cameo",
+          "revision": "97d146b4d06662107fe6ac5aaf7b24f55a45d862",
+          "entry": [
+            "frequency_compressors.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column; transform and coefficients use the input precision",
+        "time_axis": "none",
+        "values": "finite",
+        "window_rows": "1..4294967295 (COF1 row count)",
+        "prepare": "orthonormal DCT-II at the complete window length; zero the last floor(rows*fraction) coefficients, or all when that count is zero",
+        "recover": "restore the full coefficient array and run orthonormal inverse DCT at the original window length",
+        "first_output": "window end",
+        "delivery": "COF1 binary32 mode 4 or binary64 mode 3"
+      }
+    },
+    {
+      "id": "52",
+      "algorithm": "DFT",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "scipy",
+          "revision": "cfe80116aaa145061246b8aec0e98248fbefb835",
+          "entry": [
+            "_basic.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "FFT and low-frequency complex coefficient retention",
+        "recover": "inverse FFT",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "spectrum": {
+          "entry": {
+            "float32": ["ts_c_encode_spectrum_f32", "ts_c_decode_spectrum_f32"],
+            "float64": ["ts_c_encode_spectrum", "ts_c_decode_ex"]
+          },
+          "length": "actual block rows",
+          "norm": ["backward", "ortho", "forward"]
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "54",
+      "algorithm": "DWT",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "pywt",
+          "revision": "c3fc042c815e92fbc44c9e3995607bb79d0bb86b",
+          "entry": [
+            "_multilevel.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "Haar decomposition and prefix retention of detail coefficients",
+        "recover": "inverse Haar transform",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "haar": {
+          "entry": {
+            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
+            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+          },
+          "boundary_parameter": "boundary",
+          "default_boundary": "symmetric",
+          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "default_level": "floor(log2(block rows))"
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "55",
+      "algorithm": "WaveletPacket",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "pywt",
+          "revision": "c3fc042c815e92fbc44c9e3995607bb79d0bb86b",
+          "entry": [
+            "_wavelet_packets.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "Haar wavelet packet decomposition and retention by coefficient magnitude",
+        "recover": "inverse Haar packet synthesis",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "haar": {
+          "entry": {
+            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
+            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+          },
+          "boundary_parameter": "boundary",
+          "default_boundary": "symmetric",
+          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "default_level": "floor(log2(block rows))"
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "56",
+      "algorithm": "DWT-hard",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "pywt",
+          "revision": "c3fc042c815e92fbc44c9e3995607bb79d0bb86b",
+          "entry": [
+            "_thresholding.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "Haar decomposition and hard thresholding of detail coefficients",
+        "recover": "inverse Haar transform",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "haar": {
+          "entry": {
+            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
+            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+          },
+          "boundary_parameter": "boundary",
+          "default_boundary": "symmetric",
+          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "default_level": "floor(log2(block rows))"
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "57",
+      "algorithm": "DWT-soft",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "pywt",
+          "revision": "c3fc042c815e92fbc44c9e3995607bb79d0bb86b",
+          "entry": [
+            "_thresholding.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "Haar decomposition and soft thresholding of detail coefficients",
+        "recover": "inverse Haar transform",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "haar": {
+          "entry": {
+            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
+            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+          },
+          "boundary_parameter": "boundary",
+          "default_boundary": "symmetric",
+          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "default_level": "floor(log2(block rows))"
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "58",
+      "algorithm": "DST-II",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "scipy",
+          "revision": "cfe80116aaa145061246b8aec0e98248fbefb835",
+          "entry": [
+            "_realtransforms.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "unscaled DST-II by default (type=2, norm=None)",
+        "recover": "inverse DST-II",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "spectrum": {
+          "entry": {
+            "float32": ["ts_c_encode_spectrum_f32", "ts_c_decode_spectrum_f32"],
+            "float64": ["ts_c_encode_spectrum", "ts_c_decode_ex"]
+          },
+          "length": "actual block rows",
+          "norm": ["backward", "ortho", "forward"],
+          "orthogonalize": "boolean; defaults to true for ortho norm"
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "59",
+      "algorithm": "Hartley",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "scipy",
+          "revision": "cfe80116aaa145061246b8aec0e98248fbefb835",
+          "entry": [
+            "_basic.py"
+          ]
+        },
+        "dtype": ["float32", "float64"],
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "Hartley transform from FFT real minus imaginary components; retain symmetric frequency bands",
+        "recover": "inverse Hartley transform",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "spectrum": {
+          "entry": {
+            "float32": ["ts_c_encode_spectrum_f32", "ts_c_decode_spectrum_f32"],
+            "float64": ["ts_c_encode_spectrum", "ts_c_decode_ex"]
+          },
+          "length": "actual block rows",
+          "norm": ["backward", "ortho", "forward"]
+        },
+        "formats": [
+          "TSF2"
+        ]
+      }
+    },
+    {
+      "id": "60",
+      "algorithm": "PMC-MR",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64",
+        "float32"
+      ],
+      "input_columns": "one",
+      "timestamp": "optional",
+      "source_contract": {
+        "source": {
+          "project": "chimp",
+          "revision": "320d397157c7e0696b3c64dc1711fc17a3add3da",
+          "entry": [
+            "PmcMR.java"
+          ]
+        },
+        "dtype": "float32 for timestamped PMC-MR; float64 for implicit rows",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "int64 Unix milliseconds in input order or implicit row indices",
+        "values": "finite",
+        "prepare": "fit an error-bounded piecewise constant model",
+        "recover": "expand segment constants",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "formats": [
+          "TSF2",
+          "PMT1"
+        ],
+        "timestamped": {
+          "entry": ["ts_pmc_encode_time", "ts_pmc_decode_time"],
+          "format": "PMT1",
+          "values": "native float32; float64 conversion measured separately",
+          "time_axis": "stored exactly in frame, including repeated timestamps"
+        }
+      }
+    },
+    {
+      "id": "61",
+      "algorithm": "PAA",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "time-series-math",
+          "revision": "4fad82278e42307458a9faa46c2f13e2ac9816c6",
+          "entry": [
+            "PiecewiseAggregateApproximation.java"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "prepare": "compute segment means",
+        "recover": "expand segment means",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "formats": [
+          "TSF2"
+        ],
+        "segments": {
+          "entry": ["ts_c_encode_paa", "ts_c_decode_ex"],
+          "count": "positive, at most the row count of every block",
+          "default_block": "entire selected window"
+        }
+      }
+    },
+    {
+      "id": "62",
+      "algorithm": "Swing",
+      "project": "timeseries-native",
+      "native_target": "ts_c_core",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64",
+        "float32"
+      ],
+      "input_columns": "one",
+      "timestamp": "optional",
+      "source_contract": {
+        "source": {
+          "project": "chimp",
+          "revision": "320d397157c7e0696b3c64dc1711fc17a3add3da",
+          "entry": [
+            "SwingFilter.java"
+          ]
+        },
+        "dtype": "float32 for timestamped Swing; float64 for implicit rows",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "strictly increasing int64 Unix milliseconds or implicit row indices",
+        "values": "finite",
+        "prepare": "fit an error-bounded piecewise linear model",
+        "recover": "evaluate segments at the original timestamps or row indices",
+        "first_output": "block end",
+        "delivery": "TSF2",
+        "formats": [
+          "TSF2",
+          "SWT1"
+        ],
+        "timestamped": {
+          "entry": ["ts_swing_encode_time", "ts_swing_decode_time"],
+          "format": "SWT1",
+          "values": "native float32; float64 conversion measured separately",
+          "time_axis": "stored exactly in frame"
+        }
+      }
+    },
+    {
+      "id": "63",
+      "algorithm": "Greedy PLR",
+      "project": "plr-native",
+      "native_target": "plr_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "stream"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "optional",
+      "source_contract": {
+        "dtype": "float64",
+        "layout": "one contiguous value column, with an optional separate coordinate column",
+        "time_axis": "implicit row index or exact Unix seconds in binary64",
+        "coordinate_axis": "strictly increasing finite float64 coordinates; final stop uses the largest finite float64 value",
+        "output": "piecewise line segments stored in product frame"
+      },
+      "example": "examples/selection-63.json",
+      "versions": {
+        "unique-v1": {
+          "formats": [
+            "plr-model-v1",
+            "PLRXY2"
+          ],
+          "timestamp_example": "examples/plr-63-timestamp.json",
+          "coordinate_example": "examples/plr-63-coordinates.json",
+          "stream_example": "examples/plr-63-stream.json"
+        }
+      }
+    },
+    {
+      "id": "64",
+      "algorithm": "Optimal PLR",
+      "project": "plr-native",
+      "native_target": "plr_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "stream"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "optional",
+      "source_contract": {
+        "dtype": "float64",
+        "layout": "one contiguous value column, with an optional separate coordinate column",
+        "time_axis": "implicit row index or exact Unix seconds in binary64",
+        "coordinate_axis": "strictly increasing finite float64 coordinates; final stop uses the largest finite float64 value",
+        "output": "piecewise line segments stored in product frame"
+      },
+      "example": "examples/selection-64.json",
+      "versions": {
+        "unique-v1": {
+          "formats": [
+            "plr-model-v1",
+            "PLRXY2"
+          ],
+          "timestamp_example": "examples/plr-64-timestamp.json",
+          "coordinate_example": "examples/plr-64-coordinates.json",
+          "stream_example": "examples/plr-64-stream.json"
+        }
+      }
+    },
+    {
+      "id": "65",
+      "algorithm": "APCA (Adaptive Predictive)",
+      "project": "apca-native",
+      "native_target": "apca_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "seeded_model_initialization"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "float64",
+        "layout": "one contiguous value column",
+        "time_axis": "none",
+        "source": "APCA-Compressor/upstream/apca_compressor.py at e7cb569b578c4a09b08940cce527f4664ed14c90",
+        "entrypoints": ["APCACompressor.encode", "APCACompressor.decode"],
+        "model_initialization": "uniform binary64 weights via MT19937; optional unsigned 32-bit seed",
+        "output": "pickle protocol 4 compressed with zlib; residuals, final weights and bias",
+        "recovery": "start from the transmitted final model, clip each recovered value to [-1e6, 1e6], then append it and update the model"
+      },
+      "example": "examples/selection-65.json",
+      "seed_example": "examples/apca-seeded-f64.json"
+    },
+    {
+      "id": "66",
+      "algorithm": "SplineOP",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "beta"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-66.json"
+    },
+    {
+      "id": "67",
+      "algorithm": "SplineOP / pruning-v1",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "beta",
+          "margin"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-67.json"
+    },
+    {
+      "id": "68",
+      "algorithm": "SplineOP / pruning-v2",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "beta"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-68.json"
+    },
+    {
+      "id": "69",
+      "algorithm": "SplineOP / iterated",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "beta",
+          "data_states"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-69.json"
+    },
+    {
+      "id": "70",
+      "algorithm": "SplineOP / iterated-pruning-v1",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "beta",
+          "margin",
+          "data_states"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-70.json"
+    },
+    {
+      "id": "71",
+      "algorithm": "SplineOP / iterated-pruning-v2",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "beta",
+          "data_states"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-71.json"
+    },
+    {
+      "id": "72",
+      "algorithm": "SplineOP / constrained",
+      "project": "splineop-native",
+      "native_target": "splineop_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one or more",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "finite float64",
+        "layout": "one or more value columns, row-major observations",
+        "time_axis": "implicit row index",
+        "preparation": "source units; observed or fitted centers; seeded Gaussian states and per-column quadratic QR speeds",
+        "parameters": [
+          "nstates",
+          "seed",
+          "data_var",
+          "initial_speed_size",
+          "initial_speeds",
+          "candidates",
+          "changepoints"
+        ],
+        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "work_limit_parameter": "work_bytes"
+      },
+      "example": "examples/selection-72.json"
+    },
+    {
+      "id": "73",
+      "algorithm": "PiecewiseLinearTimeSeriesApproximation DP",
+      "project": "piecewise-linear-native",
+      "native_target": "pl_cpp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one value column, optionally paired with one float64 coordinate column",
+      "timestamp": "optional",
+      "source_contract": {
+        "source_revision": "238bfd47f63d7e74937f469a13953f730cdb58bd",
+        "source_entry": "dynamicprogramming",
+        "source_input": "dparray of (x, y) pairs in supplied row order",
+        "native_entry": "pl_cpp_fit_ex",
+        "dtype": "float64",
+        "layout": "one contiguous coordinate array and one contiguous value array",
+        "coordinate_axis": "finite values from input.coordinate_column or (i + 1) / n for zero-based row i",
+        "time_axis": "whole Unix seconds relative to the first row",
+        "conversion": "split explicit coordinate and value columns without arithmetic; otherwise generate coordinates from row positions or timestamps",
+        "recovery": "evaluate segment polynomials and restore the stored float64 coordinates or convert the stored seconds back to Unix milliseconds",
+        "output": "Source returns segment models; Single stores them in piecewise-model-v1 or PLX2",
+        "execution": "batch fit, model serialization, and independent recovery"
+      },
+      "example": "examples/selection-73.json",
+      "versions": {
+        "unique-v1": {
+          "timestamp_format": "PLX2",
+          "timestamp_example": "examples/piecewise-73-unique-v1-timestamp.json"
+        }
+      },
+      "coordinate_example": "examples/piecewise-coordinates.json"
+    },
+    {
+      "id": "74",
+      "algorithm": "PiecewiseLinearTimeSeriesApproximation Heuristic1",
+      "project": "piecewise-linear-native",
+      "native_target": "pl_cpp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one value column, optionally paired with one float64 coordinate column",
+      "timestamp": "optional",
+      "source_contract": {
+        "source_revision": "238bfd47f63d7e74937f469a13953f730cdb58bd",
+        "source_entry": "solveTopDownSegmentationHeuristic1",
+        "source_input": "dparray of (x, y) pairs in supplied row order",
+        "native_entry": "pl_cpp_fit_ex",
+        "dtype": "float64",
+        "layout": "one contiguous coordinate array and one contiguous value array",
+        "coordinate_axis": "finite values from input.coordinate_column or (i + 1) / n for zero-based row i",
+        "time_axis": "whole Unix seconds relative to the first row",
+        "conversion": "split explicit coordinate and value columns without arithmetic; otherwise generate coordinates from row positions or timestamps",
+        "recovery": "evaluate segment polynomials and restore the stored float64 coordinates or convert the stored seconds back to Unix milliseconds",
+        "output": "Source returns segment models; Single stores them in piecewise-model-v1 or PLX2",
+        "execution": "batch fit, model serialization, and independent recovery"
+      },
+      "example": "examples/selection-74.json"
+    },
+    {
+      "id": "75",
+      "algorithm": "PiecewiseLinearTimeSeriesApproximation Heuristic2",
+      "project": "piecewise-linear-native",
+      "native_target": "pl_cpp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one value column, optionally paired with one float64 coordinate column",
+      "timestamp": "optional",
+      "source_contract": {
+        "source_revision": "238bfd47f63d7e74937f469a13953f730cdb58bd",
+        "source_entry": "solveTopDownSegmentationHeuristic2",
+        "source_input": "dparray of (x, y) pairs in supplied row order",
+        "native_entry": "pl_cpp_fit_ex",
+        "dtype": "float64",
+        "layout": "one contiguous coordinate array and one contiguous value array",
+        "coordinate_axis": "finite values from input.coordinate_column or (i + 1) / n for zero-based row i",
+        "time_axis": "whole Unix seconds relative to the first row",
+        "conversion": "split explicit coordinate and value columns without arithmetic; otherwise generate coordinates from row positions or timestamps",
+        "recovery": "evaluate segment polynomials and restore the stored float64 coordinates or convert the stored seconds back to Unix milliseconds",
+        "output": "Source returns segment models; Single stores them in piecewise-model-v1 or PLX2",
+        "execution": "batch fit, model serialization, and independent recovery"
+      },
+      "example": "examples/selection-75.json"
+    },
+    {
+      "id": "76",
+      "algorithm": "PiecewiseLinearTimeSeriesApproximation TopDown",
+      "project": "piecewise-linear-native",
+      "native_target": "pl_cpp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one value column, optionally paired with one float64 coordinate column",
+      "timestamp": "optional",
+      "source_contract": {
+        "source_revision": "238bfd47f63d7e74937f469a13953f730cdb58bd",
+        "source_entry": "solveTopDownSegmentation",
+        "source_input": "dparray of (x, y) pairs in supplied row order",
+        "native_entry": "pl_cpp_fit_ex",
+        "dtype": "float64",
+        "layout": "one contiguous coordinate array and one contiguous value array",
+        "coordinate_axis": "finite values from input.coordinate_column or (i + 1) / n for zero-based row i",
+        "time_axis": "whole Unix seconds relative to the first row",
+        "conversion": "split explicit coordinate and value columns without arithmetic; otherwise generate coordinates from row positions or timestamps",
+        "recovery": "evaluate segment polynomials and restore the stored float64 coordinates or convert the stored seconds back to Unix milliseconds",
+        "output": "Source returns segment models; Single stores them in piecewise-model-v1 or PLX2",
+        "execution": "batch fit, model serialization, and independent recovery"
+      },
+      "example": "examples/selection-76.json",
+      "versions": {
+        "unique-v1": {
+          "timestamp_format": "PLX2",
+          "timestamp_example": "examples/piecewise-76-unique-v1-timestamp.json"
+        }
+      }
+    },
+    {
+      "id": "77",
+      "algorithm": "PiecewiseLinearTimeSeriesApproximation Alternate Flat",
+      "project": "piecewise-linear-native",
+      "native_target": "pl_cpp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one value column, optionally paired with one float64 coordinate column",
+      "timestamp": "optional",
+      "source_contract": {
+        "source_revision": "238bfd47f63d7e74937f469a13953f730cdb58bd",
+        "source_entry": "solveTopDownSegmentationFlat",
+        "source_input": "dparray of (x, y) pairs in supplied row order",
+        "native_entry": "pl_cpp_fit_ex",
+        "dtype": "float64",
+        "layout": "one contiguous coordinate array and one contiguous value array",
+        "coordinate_axis": "finite values from input.coordinate_column or (i + 1) / n for zero-based row i",
+        "time_axis": "whole Unix seconds relative to the first row",
+        "conversion": "split explicit coordinate and value columns without arithmetic; otherwise generate coordinates from row positions or timestamps",
+        "recovery": "evaluate segment polynomials and restore the stored float64 coordinates or convert the stored seconds back to Unix milliseconds",
+        "output": "Source returns segment models; Single stores them in piecewise-model-v1 or PLX2",
+        "execution": "batch fit, model serialization, and independent recovery"
+      },
+      "example": "examples/selection-77.json"
+    },
+    {
+      "id": "78",
+      "algorithm": "PiecewiseLinearTimeSeriesApproximation Alternate Linear",
+      "project": "piecewise-linear-native",
+      "native_target": "pl_cpp",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one value column, optionally paired with one float64 coordinate column",
+      "timestamp": "optional",
+      "source_contract": {
+        "source_revision": "238bfd47f63d7e74937f469a13953f730cdb58bd",
+        "source_entry": "solveTopDownSegmentationLinear",
+        "source_input": "dparray of (x, y) pairs in supplied row order",
+        "native_entry": "pl_cpp_fit_ex",
+        "dtype": "float64",
+        "layout": "one contiguous coordinate array and one contiguous value array",
+        "coordinate_axis": "finite values from input.coordinate_column or (i + 1) / n for zero-based row i",
+        "time_axis": "whole Unix seconds relative to the first row",
+        "conversion": "split explicit coordinate and value columns without arithmetic; otherwise generate coordinates from row positions or timestamps",
+        "recovery": "evaluate segment polynomials and restore the stored float64 coordinates or convert the stored seconds back to Unix milliseconds",
+        "output": "Source returns segment models; Single stores them in piecewise-model-v1 or PLX2",
+        "execution": "batch fit, model serialization, and independent recovery"
+      },
+      "example": "examples/selection-78.json",
+      "versions": {
+        "unique-v1": {
+          "timestamp_format": "PLX2",
+          "timestamp_example": "examples/piecewise-78-unique-v1-timestamp.json"
+        }
+      }
+    },
+    {
+      "id": "79",
+      "algorithm": "ACD",
+      "project": "acd-native",
+      "native_target": "acd_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "packed_float32_pair",
+        "morton_float32_pair",
+        "concat_float32_pair",
+        "morton754_float32_pair",
+        "concat_int64_pair",
+        "morton_int64_pair"
+      ],
+      "input_dtypes": [
+        "int64",
+        "float64",
+        "float32"
+      ],
+      "input_columns": "one or two with pair_layout",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "int64 or float64",
+        "layout": "one contiguous 64-bit column, passed to ACD as native int64 words without numeric conversion",
+        "time_axis": "none",
+        "output": "native ACD blocks with a length directory",
+        "block_values": {
+          "default": 512,
+          "range": [1, 1048576],
+          "unit": "64-bit words (one per row)",
+          "tail": "encode the remaining words without padding"
+        },
+        "pairs": {
+          "dtype": "float32",
+          "columns": 2,
+          "pair_layout": [
+            "packed",
+            "morton",
+            "concat",
+            "morton754"
+          ],
+          "prepare": "IEEEEncodeFloat, ZOrderEncodeFloat, COrderEncodeFloat or ZOrderEncodeFloat754 with 32-bit lanes",
+          "timing": "forward and inverse recorded independently",
+          "recovery": "packed clears both sign bits; morton754 reproduces the original saturation and low-32-bit conversion; morton and concat preserve both binary32 lanes"
+        },
+        "integer_pairs": {
+          "dtype": "int64",
+          "columns": 2,
+          "pair_layout": ["concat-int", "morton-int"],
+          "pair_bits": {"default": 32, "range": [1, 64]},
+          "prepare": "COrderEncodeInt or ZOrderEncodeInt",
+          "recovery": "COrderDecodeInt or ZOrderDecodeInt with Go signed shift semantics; may discard input bits",
+          "timing": "16 input bytes per row, one 8-byte native word per row; forward and inverse recorded independently"
+        }
+      },
+      "example": "examples/selection-79.json",
+      "presets": [
+        "ieee-pair",
+        "morton-pair",
+        "concat-pair",
+        "morton754-pair",
+        "concat-int-pair",
+        "morton-int-pair"
+      ]
+    },
+    {
+      "id": "80",
+      "algorithm": "CORAD",
+      "project": "corad-native",
+      "native_target": "corad_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "train",
+        "sparse_only"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "1–64",
+      "timestamp": "none",
+      "source_contract": {
+        "source_revision": "083824eb3e0b3ad72a00d4f585bc77b5adb5c1be",
+        "source_entry": {
+          "train": [
+            "lib.lib.dataframeToTricklets",
+            "lib.dictionary_learning.learnDictionary"
+          ],
+          "encode": "lib.lib.sparse_code_with_correlation",
+          "decode": "lib.lib.reconstructDataMulti_with_correlation",
+          "sparse_only": ["lib.lib.sparse_code_without_correlation", "lib.lib.reconstructDataMulti_without_correlation"]
+        },
+        "native_entry": {
+          "train": [
+            "corad_prepare_training",
+            "corad_dictionary_fit",
+            "corad_model_pack"
+          ],
+          "encode": [
+            "corad_normalize_window",
+            "corad_model_encode"
+          ],
+          "decode": [
+            "corad_decode",
+            "corad_denormalize"
+          ]
+        },
+        "modes": ["correlation", "sparse-only"],
+        "dtype": "float64",
+        "columns": "1–64 ordered value columns",
+        "values": "finite; at most 1000000 rows and 8000000 values",
+        "layout": "column-major",
+        "time_axis": "none",
+        "prepare": "Compute population z-score statistics over the full input window, then encode complete tricklets in column-major order. Require nonconstant columns and at least one complete tricklet.",
+        "train": "Prepare complete tricklets in selected column order. Population z-score statistics use all rows in each column, before selecting complete tricklets. Fit the requested dictionary on the prepared matrix.",
+        "recover": "Reconstruct sparse coefficients and referenced columns in the normalized domain, then restore each column with its saved mean and scale.",
+        "first_output": "window end",
+        "native_threads": 1,
+        "delivery": "The source emits coefficients and references. CRD1 stores them with the dictionary and scaling for independent recovery."
+      },
+      "example": "examples/corad-f64.json"
+    },
+    {
+      "id": "81",
+      "algorithm": "HIRE",
+      "project": "hire-native",
+      "native_target": "hire_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "layered_decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "backends": ["x86-64-v3"],
+      "source_contract": {
+        "source_revision": "b8ddff176d58a3cc5473d1af495eb5eee0cea95c",
+        "source_entry": {
+          "encode": [
+            "HierarchicalSketch.encode",
+            "HierarchicalSketch.pack"
+          ],
+          "decode": [
+            "HierarchicalSketch.unpack",
+            "HierarchicalSketch.decode"
+          ]
+        },
+        "native_entry": {
+          "encode": "hire_c_encode",
+          "decode": "hire_c_decode",
+          "layered_decode": "hire_c_decode"
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "values": "finite with finite column ranges; at most 10000000 values",
+        "layout": "row-major",
+        "time_axis": "none",
+        "block_values": "power of two with at least one complete block, within the window size",
+        "epsilon": "finite positive; the quantization range ceil(1/(2*epsilon)) must be 1 to 32767",
+        "prepare": "Normalize each column using the full window minimum and range. Round the block count to nearest, ties to even, and encode the resulting complete blocks as a binary16 hierarchy.",
+        "recover": "Restore uncoded rows as normalized zeros, then apply inverse normalization in place. Copy restored values to the return buffer.",
+        "first_output": "window end",
+        "execution": {
+          "backend": "x86-64-v3",
+          "encode_threads": "params.threads",
+          "decode_threads": "params.decode_threads"
+        },
+        "layered_decode": "Reuse the frame for each finite nonnegative requested epsilon; the layer selection also stops at the encoding epsilon. Record decoding, inverse normalization and output copying per request.",
+        "delivery": "The source exposes the hierarchy and binary16 NPY; HIR1 includes scaling parameters and entropy-coded hierarchy for independent recovery."
+      },
+      "example": "examples/hire-f64.json"
+    },
+    {
+      "id": "82",
+      "algorithm": "Multivariate HIRE",
+      "project": "hire-native",
+      "native_target": "hire_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "layered_decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "1–1024",
+      "timestamp": "none",
+      "backends": ["x86-64-v3"],
+      "source_contract": {
+        "source_revision": "b8ddff176d58a3cc5473d1af495eb5eee0cea95c",
+        "source_entry": {
+          "encode": [
+            "HierarchicalSketch.encode",
+            "HierarchicalSketch.pack"
+          ],
+          "decode": [
+            "HierarchicalSketch.unpack",
+            "HierarchicalSketch.decode"
+          ]
+        },
+        "native_entry": {
+          "encode": "hire_c_mv_encode",
+          "decode": "hire_c_mv_decode",
+          "layered_decode": "hire_c_mv_decode"
+        },
+        "dtype": "float64",
+        "columns": "1–1024 ordered value columns",
+        "values": "finite with finite column ranges; at most 10000000 values",
+        "layout": "row-major",
+        "time_axis": "none",
+        "block_values": "power of two with at least one complete block, within the window size",
+        "epsilon": "finite positive; the quantization range ceil(1/(2*epsilon)) must be 1 to 32767",
+        "prepare": "Normalize each column using the full window minimum and range. Round the block count to nearest, ties to even, and encode the resulting complete blocks as a binary16 hierarchy.",
+        "recover": "Restore uncoded rows as normalized zeros, then apply inverse normalization into the row-major value table. Copy restored values to the return buffer.",
+        "first_output": "window end",
+        "execution": {
+          "backend": "x86-64-v3",
+          "encode_threads": "params.threads",
+          "decode_threads": "params.decode_threads"
+        },
+        "layered_decode": "Reuse the frame for each finite nonnegative requested epsilon; the layer selection also stops at the encoding epsilon. Record decoding, inverse normalization and output copying per request.",
+        "delivery": "The source exposes the hierarchy and binary16 NPY; HIM1 includes scaling parameters and entropy-coded hierarchy for independent recovery."
+      },
+      "example": "examples/hire-multivariate-f64.json"
+    },
+    {
+      "id": "83",
+      "algorithm": "Mix-Piece",
+      "project": "mixsim-native",
+      "native_target": "mixsim_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "optional-increasing-int32",
+      "source_contract": {
+        "source": {
+          "project": "Mix-Piece_Sim-Piece",
+          "revision": "f4e875c346d5986660a05d54a9d167a1cdfe023e",
+          "entry": [
+            "MixPiece.java"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "implicit row index or strictly increasing nonnegative int32 timestamps",
+        "values": "finite; model coordinates and coefficients use native int32/float32 serialization",
+        "prepare": "Use an absolute epsilon or multiply the input range by epsilon_ratio as in TestPLA; default ratio 0.005",
+        "recover": "inflate Zstandard payload and evaluate the model at every integer coordinate from first to last",
+        "first_output": "window end",
+        "native_payload": "Zstandard-compressed model",
+        "delivery": "native payload with timestamp positions and dense recovery-axis specification"
+      }
+    },
+    {
+      "id": "84",
+      "algorithm": "Sim-Piece",
+      "project": "mixsim-native",
+      "native_target": "mixsim_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "optional-increasing-int32",
+      "source_contract": {
+        "source": {
+          "project": "Mix-Piece_Sim-Piece",
+          "revision": "f4e875c346d5986660a05d54a9d167a1cdfe023e",
+          "entry": [
+            "SimPiece.java"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "implicit row index or strictly increasing nonnegative int32 timestamps",
+        "values": "finite; model coordinates and coefficients use native int32/float32 serialization",
+        "prepare": "Use an absolute epsilon or multiply the input range by epsilon_ratio as in TestPLA; default ratio 0.005",
+        "recover": "inflate Zstandard payload and evaluate the model at every integer coordinate from first to last",
+        "first_output": "window end",
+        "native_payload": "Zstandard-compressed model",
+        "delivery": "native payload with timestamp positions and dense recovery-axis specification"
+      }
+    },
+    {
+      "id": "85",
+      "algorithm": "Titchy",
+      "project": "titchy-native",
+      "native_target": "titchy_c",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "range_decode",
+        "stream_encode",
+        "stream_decode",
+        "collect_packets",
+        "raw_stream",
+        "sample_query",
+        "bit_query",
+        "indexed_range_query"
+      ],
+      "input_dtypes": [
+        "uint64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "dtype": "uint64",
+        "layout": "one contiguous value column",
+        "time_axis": "none",
+        "bits_per_sample": [
+          1,
+          64
+        ],
+        "prepare": "direct uint64 words within configured bit width",
+        "output": "TCHY native frame",
+        "stream": {
+          "source_entrypoints": ["StreamEncoder::new", "StreamEncoder::push_sample", "StreamEncoder::finish", "StreamDecoder::decode_packet", "stream_encode_command", "stream_decode_command"],
+          "packet_target": "positive usize; CLI default 1; split boundaries and 127 new bases can end a packet before the target",
+          "operations": "push, pop and finish in one session; decode packets in order",
+          "first_output": "packet capacity, split boundary, dictionary update limit or finish",
+          "native_payload": "Titchy stream packets",
+          "delivery": "Source TSTR transport with chunk directory and original sample count"
+        },
+        "packet_collection": {
+          "source": "Titchy-rs StreamCollector.ingest_packet / finish and CompressedTitchy.to_bytes at d43af7b3b4323483bd894ce1d884f049957db376",
+          "operation": "collect",
+          "stage": "titchy_collect_packets",
+          "output": "TCHY dictionary and split records; indexed access"
+        },
+        "raw_bytes": {
+          "source_format": "bytes",
+          "operations": ["batch", "stream", "collect"],
+          "source_entrypoints": ["compress_raw_bytes", "decompress_raw_bytes", "StreamEncoder", "StreamDecoder", "StreamCollector"],
+          "native_entrypoints": {
+            "batch": ["titchy_c_encode", "titchy_c_decode"],
+            "stream": ["titchy_stream_write", "titchy_stream_pop", "titchy_stream_finish", "titchy_stream_decode_packet"],
+            "collect": ["titchy_stream_write", "titchy_stream_pop", "titchy_collect_packets"]
+          },
+          "bits_per_sample": [8, 16, 24, 32, 40, 48, 56, 64],
+          "endian": {"0": "little", "1": "big"},
+          "window_unit": "byte",
+          "prepare": "unpack a whole number of fixed-width samples into uint64 words",
+          "recover": "pack restored uint64 words using TCHY settings or the TSTR sample width and saved byte order",
+          "output": "TCHY for batch or collect, TSTR for stream"
+        },
+        "queries": {
+          "frame": "TCHY",
+          "operations": [
+            "sample",
+            "bit",
+            "range"
+          ],
+          "index": "relative to the window; bits are MSB-first per sample",
+          "measurement": "indexed reader initialization and per-query elapsed/CPU time, bytes and calls read"
+        }
+      },
+      "example": "examples/selection-85.json",
+      "raw_bytes_example": "examples/titchy-raw-bytes.json",
+      "stream_example": "examples/titchy-stream-u64.json",
+      "collect_example": "examples/titchy-collect-u64.json",
+      "raw_stream_example": "examples/titchy-stream-raw-bytes.json",
+      "presets": [
+        "packet-stream"
+      ]
+    },
+    {
+      "id": "86",
+      "algorithm": "Kangaroo",
+      "project": "tsbenchmark-algorithms-native",
+      "native_target": "tba_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "TSBenchmarkAlgorithms",
+          "revision": "local snapshot",
+          "entry": [
+            "kangaroo::compress",
+            "kangaroo::decompress"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "IEEE binary64 bit patterns, including signed zero, subnormals, infinities and NaN payloads in NPY",
+        "first_output": "window end",
+        "native_threads": "serial",
+        "prepare": "binary64 bit operations with optional erasure and fast or compact history lookup",
+        "recover": "recover original binary64 values",
+        "encode_parameters": ["history_window", "reference_mode", "use_erasure"],
+        "delivery": "KANG"
+      },
+      "example": "examples/kangaroo-f64.json"
+    },
+    {
+      "id": "87",
+      "algorithm": "PBEPLA-RR",
+      "project": "tsbenchmark-algorithms-native",
+      "native_target": "tba_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "extract_prefix",
+        "inspect",
+        "layer_segments",
+        "approximate",
+        "encode_stream",
+        "decode_stream"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "TSBenchmarkAlgorithms",
+          "revision": "local snapshot",
+          "entry": [
+            "pbepla_rr::encode_progressive",
+            "pbepla_rr::decode_layers",
+            "pbepla_rr::encode_progressive_stream",
+            "pbepla_rr::decode_layers_stream",
+            "pbepla_rr::approximate",
+            "pbepla_rr::inspect",
+            "pbepla_rr::layer_segments",
+            "pbepla_rr::extract_prefix"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "layout": "contiguous value column",
+        "time_axis": "none",
+        "values": "finite",
+        "first_output": "encoding: after window replay; stream decoding: one value at a time from a complete PBEP frame",
+        "execution_modes": ["batch", "stream"],
+        "native_threads": "serial",
+        "prepare": "fit layered piecewise linear models on residuals with resolution reduction",
+        "recover": "sum the selected layers in the original value domain",
+        "encode_parameters": ["mode", "epsilons", "percent", "resolutions", "source_range", "max_delay", "connected", "symmetric_band"],
+        "relative_error_bounds": {
+          "source": "algorithms/pbepla_rr/examples/cli_demo.cpp: parse_options and build_params",
+          "rule": "percent / 100 times declared source span or observed span; constant fallback max(abs(value), 1)",
+          "defaults": {"progressive": [5, 1, 0.5], "symmetric_band": [5]},
+          "native_adapter": "tba_pbepla_percent_epsilon"
+        },
+        "frame_parameters": ["stored_layers"],
+        "decode_parameters": ["layers", "target_epsilon"],
+        "delivery": "PBEP"
+      },
+      "example": "examples/pbepla-f64.json"
+    },
+    {
+      "id": "88",
+      "algorithm": "ACTSD",
+      "project": "tsbenchmark-algorithms-native",
+      "native_target": "tba_native",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode",
+        "inspect",
+        "decode_segment"
+      ],
+      "input_dtypes": [
+        "float32"
+      ],
+      "input_columns": "two",
+      "timestamp": "optional",
+      "source_contract": {
+        "source": {
+          "project": "TSBenchmarkAlgorithms",
+          "revision": "local snapshot",
+          "entry": [
+            "actsd::encode",
+            "actsd::decode",
+            "actsd::parse_frame",
+            "actsd::decode_segment",
+            "timestamps.h"
+          ]
+        },
+        "dtype": "float32",
+        "columns": 2,
+        "layout": "joint pair in source column order",
+        "time_axis": "optional int64 Unix millisecond column",
+        "values": "IEEE binary32 bit patterns, including signed zero, subnormals, infinities and NaN payloads in NPY",
+        "first_output": "window end",
+        "native_threads": "serial",
+        "prepare": "map each binary32 pair jointly; encode segments and optional separate timestamp stream",
+        "recover": "inverse pair mapping and restore timestamp integers",
+        "encode_parameters": ["sfc", "rule", "profile", "phi", "theta", "sample_size", "block_rows", "segmentation", "seg_fallback"],
+        "csv_hex_coordinates": {
+          "source": "algorithms/actsd/examples/cli_demo.cpp: read_csv and write_csv",
+          "header": ["x", "y", "x_bits", "y_bits"],
+          "optional_first_column": "t",
+          "layout": "parse the hexadecimal columns as the actual binary32 words"
+        },
+        "csv_missing": {
+          "source": "algorithms/actsd/examples/cli_demo.cpp: read_csv",
+          "parameter": "missing",
+          "default": "reject",
+          "policies": {"reject": "reject an empty coordinate", "nan": "substitute binary32 0x7fc00000", "drop": "omit the row including its timestamp"},
+          "native_adapter": "tba_actsd_prepare_missing"
+        },
+        "delivery": "ACTS"
+      },
+      "example": "examples/actsd-timestamp-f32.json"
+    }
+  ]
+}

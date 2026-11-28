@@ -1,0 +1,33 @@
+{
+  "selection": 88,
+  "input": {
+    "source": {
+      "path": "../datasets/codec-input-fixtures-v2-with-timestamp/float32-4var-clean-05mb.csv",
+      "dtype": "float32",
+      "format": "csv",
+      "columns": [
+        "value_1",
+        "value_2"
+      ],
+      "header": true,
+      "delimiter": ",",
+      "time": {
+        "column": "date",
+        "format": "%Y-%m-%d %H:%M:%S",
+        "timezone": "UTC"
+      }
+    },
+    "max_rows": 513,
+    "skip_rows": 17
+  },
+  "repetitions": 2,
+  "params": {
+    "sfc": "num",
+    "rule": "ham",
+    "profile": "author2023",
+    "phi": 25,
+    "theta": 20,
+    "block_rows": 128,
+    "seg_fallback": 0
+  }
+}

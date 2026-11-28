@@ -1,0 +1,6 @@
+add_link_options(-Wl,--no-undefined)
+add_compile_options(-ffp-contract=off -fno-fast-math)
+add_link_options(-Wl,-Bsymbolic)
+add_library(pl_cpp SHARED src/adapter_cpp.cpp src/wire.c)
+target_include_directories(pl_cpp PUBLIC include PRIVATE src)
+target_link_libraries(pl_cpp PUBLIC m)

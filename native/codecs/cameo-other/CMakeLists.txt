@@ -1,0 +1,6 @@
+add_link_options(-Wl,--no-undefined)
+add_compile_options(-ffp-contract=off -fno-fast-math)
+add_library(cameo_other_c SHARED src/cameo_other_c.c src/dct.cc)
+target_include_directories(cameo_other_c PUBLIC include PRIVATE src ../timeseries-native/vendor/pocketfft)
+target_link_libraries(cameo_other_c PUBLIC m)
+target_compile_definitions(cameo_other_c PRIVATE POCKETFFT_NO_MULTITHREADING)

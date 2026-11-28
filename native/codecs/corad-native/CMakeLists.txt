@@ -1,0 +1,5 @@
+add_link_options(-Wl,--no-undefined)
+add_compile_options(-ffp-contract=off -fno-fast-math)
+add_library(corad_c SHARED src/model.c src/codec.c src/corad_c.c src/training.c)
+target_include_directories(corad_c PUBLIC include PRIVATE src)
+target_link_libraries(corad_c PUBLIC m)

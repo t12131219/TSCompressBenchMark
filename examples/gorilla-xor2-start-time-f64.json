@@ -1,0 +1,17 @@
+{
+  "selection": 8,
+  "input": {
+    "source": {
+      "path": "../datasets/native-telemetry/xor2-linux-process-cpu-v1.csv",
+      "format": "csv",
+      "header": true,
+      "columns": ["cpu_ticks"],
+      "dtype": "float64",
+      "time": {"column": "time_utc", "format": "%Y-%m-%d %H:%M:%S.%f", "timezone": "UTC"},
+      "start_time": {"column": "process_start_utc", "format": "%Y-%m-%d %H:%M:%S.%f", "timezone": "UTC"}
+    },
+    "max_rows": 513
+  },
+  "params": {"operation": "resume-seek", "split_row": 17, "seek_row": 31},
+  "repetitions": 3
+}

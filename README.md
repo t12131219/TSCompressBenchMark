@@ -1,0 +1,123 @@
+# BaseTSBenchMark-Single
+
+用于比较时间序列压缩算法的命令行工具，供需要在同一批数据上评估压缩率、编解码耗时和恢复误差的开发者与研究人员使用。
+
+## 功能特性
+
+- 运行 82 个算法选项，覆盖无损压缩和有损近似。
+- 读取 CSV、TXT、NPY 或原始字节；按算法选择单列、多列或带时间戳的输入，并可截取行窗口。
+- 在压缩前检查输入是否符合算法要求，运行后记录压缩大小、编解码耗时和恢复结果。
+- 从已保存的压缩帧独立恢复数据，或批量运行多组配置并将结果导出为 CSV。
+
+## 快速开始
+
+### 1. 准备运行环境
+
+- **预编译运行包**：在 Linux x86-64（glibc 2.35 或更新版本）上解包后，进入包根目录。运行包包含 Python、编解码共享库及示例数据。可按[组装预编译运行包](#组装预编译运行包)从源码生成。
+- **从源码运行**：在 Linux x86-64 上按[从源码构建](#从源码构建)安装系统依赖并编译，从源码根目录执行下方命令。编译完成即可运行，无需组装运行包。
+
+### 2. 运行随仓库提供的 FSE 示例
+
+从 Git 克隆并完成构建后，可以直接运行小型样例，无需另行准备数据：
+
+```sh
+./bin/basebench check --config examples/fse-u16-symbols.json
+./bin/basebench run --config examples/fse-u16-symbols.json --output runs/quickstart-fse
+```
+
+### 3. 使用基准数据运行 ELF
+
+运行包附带所需的 CSV；从 Git 克隆的源码运行此示例前，请按[基准数据](#基准数据)准备 `codec-input-fixtures-v2`。此示例使用 ELF 对前 513 行单列 `float32` 数据进行压缩并验证恢复结果。
+
+```sh
+./bin/basebench check --config examples/elf-f32.json
+./bin/basebench run --config examples/elf-f32.json --output runs/quickstart-elf
+```
+
+成功时，`run` 在终端输出的 JSON 中显示 `"status": "passed"` 和 `"shape": [513, 1]`，并在 `runs/quickstart-elf/` 生成三个文件：
+
+| 文件 | 内容 |
+| --- | --- |
+| `frame.bin` | 压缩帧 |
+| `frame.json` | 独立恢复所需的元数据 |
+| `records.json` | 压缩大小、耗时和恢复结果 |
+
+## 配置说明
+
+实验通过 JSON 文件配置。可复制 [`examples/elf-f32.json`](examples/elf-f32.json)，用 `selection` 选择算法，将 `input.fixture` 替换为 `input.source` 以读取自己的数据，并用 `input.max_rows` 限制行数。配置中的输入路径相对于配置文件所在目录；命令行参数中的相对路径以当前工作目录为起点。字段说明见[实验配置与结果](docs/experiments.md)。源码和运行包使用相同的配置格式及命令。
+
+运行预编译包无需设置环境变量。源码构建可使用以下变量：
+
+| 变量名 | 是否必填 | 默认值 | 说明 | 示例 |
+| --- | --- | --- | --- | --- |
+| `BUILD_DIR` | 否 | 源码根目录下的 `build/` | 指定编解码库的构建目录；使用自定义目录时，应在构建、运行、测试和打包时使用同一个绝对路径。 | `"$PWD/build-alt"` |
+| `JOBS` | 否 | `2` | 并行编译任务数。 | `8` |
+
+## 常用命令
+
+在源码或运行包根目录执行：
+
+- `list`：查看算法选项及其支持的输入。
+- `recover`：独立恢复快速开始生成的压缩帧，输出 2,052 字节的 `float32` 数据。
+- `suite`：批量运行样例配置；其中的 HIRE 实验需要支持 `x86-64-v3` 的 CPU。
+- `report`：将批量实验结果导出为 CSV。
+
+```sh
+./bin/basebench list
+./bin/basebench recover --run runs/quickstart-elf --output runs/quickstart-elf.values.bin
+./bin/basebench suite --config examples/suite.json --output runs/quickstart-suite
+./bin/basebench report --run runs/quickstart-suite --output runs/quickstart-suite.csv
+```
+
+## 从源码构建
+
+以 Ubuntu 22.04 x86-64 为例。需要 CMake 3.22 或更新版本、支持 C11、C++17 和 OpenMP 的 GCC/G++（已验证 GCC 11）、GNU Binutils、Make、M4、Python 3.10 或更新版本及系统时区数据。先安装依赖：
+
+```sh
+sudo apt install build-essential binutils cmake m4 python3 tzdata
+```
+
+在源码根目录构建和测试：
+
+```sh
+JOBS=8 ./scripts/build.sh
+./scripts/test.sh
+./scripts/workflows/run-selections.sh runs/default-selections
+```
+
+工具和 Python 通过 `PATH` 查找。项目自带编解码器及其所用的算法库源码，无需安装 Python 第三方包。系统工具已就绪后，编译和运行均可离线完成。使用自定义构建目录时，先执行 `export BUILD_DIR="$PWD/build-alt"`，再运行上面的命令。
+
+## 基准数据
+
+Git 仓库随附小型样例。大型数据集单独分发；将取得的数据目录放在 `datasets/` 下，保留原有目录名和内部结构。完整产品测试需要 `Forecast_TS`、`codec-input-fixtures-v2` 和 `codec-input-fixtures-v2-with-timestamp`，默认算法套件和运行包组装使用两个 v2 数据目录。已有 v1 配置可使用 `codec-input-fixtures-v1`。
+
+## 组装预编译运行包
+
+在 Ubuntu 22.04 x86-64 上完成构建后执行：
+
+```sh
+./scripts/package.sh dist/local-linux-x86_64
+```
+
+打包脚本使用该系统的 Python 3.10、`ldd` 和 `dpkg-query`。它将系统 Python、编解码共享库及其运行所需的共享库、时区数据和示例组装到新目录。输出目录必须尚不存在。运行包不含编译器、CMake 或测试；运行包的 glibc 最低要求取决于构建系统，因此发布 glibc 2.35 版本时应在上述系统构建和打包。需要在未安装编译器的环境中离线从源码构建时，可另行使用包含工具的离线源码包。
+
+## 目录结构
+
+| 目录 | 用途 |
+| --- | --- |
+| `examples/` | 可直接运行的实验和批量配置。 |
+| `datasets/` | 样例和测试数据。 |
+| `configs/` | 算法清单、参数预设和批量配置。 |
+| `scripts/` | [实验脚本](scripts/README.md)；源码包另含构建、测试和打包脚本。 |
+| `basebench/` | 命令行程序以及实验、恢复和报告逻辑。 |
+| `native/` | 编解码器源码，仅在源码包中提供。 |
+
+## 部署与常见问题
+
+在目标 Linux 主机上解包后直接运行 `bin/basebench`。程序按命令执行，无需启动服务或配置端口。
+
+1. **提示 `GLIBC_* not found`**：确认主机使用 glibc 2.35 或更新版本；版本过低时，换用满足要求的 Linux 环境。
+2. **提示 `Permission denied`**：检查 `bin/basebench` 和所用 Python 是否具有执行权限，并确认输出目录的上级目录可写。
+3. **输出路径已存在**：为本次运行指定新的 `--output` 路径。保留上一次的 `frame.bin` 和 `frame.json` 可供后续恢复。
+4. **提示 `read-error` 或 `source-input-reject`**：前者应检查数据路径和文件格式；后者应核对所选算法要求的数据类型、列数和时间轴。
+5. **算法提示 CPU 指令集不受支持**：HIRE 需要 `x86-64-v3`；Sprintz 需要 AVX2、BMI、BMI2、LZCNT 和 POPCNT；LZSSE 需要 SSE4.1。可先运行快速开始中的 ELF 示例。

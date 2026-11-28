@@ -1,0 +1,49 @@
+pcodec-native
+Copyright 2026 pcodec-native contributors.
+
+This project contains a native C11/C++17 implementation adapted from pcodec/pco:
+https://github.com/pcodec/pcodec
+Revision: 0f849aae0581196f845c00d84b1686ae8aef9dfd
+Package pco version: 1.0.4
+Copyright Martin Loncaric and pcodec contributors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+The numerical transformations, consecutive delta coding, histogram construction,
+bin partition optimization, weight quantization, tANS table spreading, four-way
+interleaving, and standalone format follow upstream source. Native automatic
+model selection, lookback search, radix sorting, allocation and bounded bit I/O
+are intentionally implemented differently; this is not full API parity.
+
+oracle/{pco,better_io,dtype_dispatch} preserve the upstream Rust algorithm .rs
+files, verified by SOURCE_MANIFEST.json. Cargo manifests have only been adapted
+to isolate runtime dependencies and disable unused bench/dev dependencies.
+The separate Rust executable is used solely as a baseline and test oracle.
+Native libraries do not link to it or any Rust code.
+
+oracle/vendor contains separately licensed Cargo dependencies. Each dependency
+retains its own license and copyright files; those licenses apply to those files.
+
+V2 preserves native V1 encoding decisions and wire bytes while optimizing
+single-bin paths, bounded batch bit I/O, four-lane tANS decoding, per-call
+training arenas, auto-selection reuse, radix passes, and lookback bookkeeping.
+The preserved V1 native core is in baseline/src for paired benchmarks.
+
+V3 replaces full sorting with exact quantile partitioning, batches symbol
+search and four-lane ANS encoding, coalesces narrow payload writes, adds bounded
+AVX2 offset unpacking with a scalar fallback, specializes floating restoration,
+and prunes lookback only at an exact score bound. V2 encoding decisions and
+wire bytes are preserved; its source is retained in baseline-v2/src.
+
+fix2 supplement (required functional capabilities):
+The statements above about Rust being solely a test oracle describe V1-V4 and
+our retained pc_* native C/C++ libraries. fix2 additionally distributes the
+separate pcs_* / pcodec_source library, an explicitly selected upstream Rust
+integration backend built from pco, better_io, dtype_dispatch and their locked
+vendored dependencies. It is not an independent C/C++ rewrite. Those upstream
+crates are Apache-2.0; their original files and the vendored dependency licenses
+remain included. The new bridge/owning-state adapter is Apache-2.0 as this project.
+Generated candidate pco contains two documented repairs (Dict unused-tail
+validation and Conv1 initial state for short pages); the immutable oracle is
+unchanged. See FUNCTIONAL_REPORT.md, tools/prepare_functional_source.py and
+patches/source-rust-*.patch. SourceAuto follows the original strategy; NativeAuto
+and its historical results remain a distinct native identity.

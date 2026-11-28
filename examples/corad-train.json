@@ -1,0 +1,22 @@
+{
+  "selection": 80,
+  "input": {
+    "fixture": {
+      "manifest": "../datasets/codec-input-fixtures-v2/manifest.json",
+      "dataset": "float64-4var-clean-05mb.csv"
+    },
+    "max_rows": 64
+  },
+  "repetitions": 2,
+  "params": {
+    "nonzero": 2
+  },
+  "training": {
+    "tricklet": 4,
+    "atoms": 5,
+    "solver": 1,
+    "max_iter": 3,
+    "alpha": 0.3,
+    "solver_tolerance": 1e-06
+  }
+}

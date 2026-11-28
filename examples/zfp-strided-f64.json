@@ -1,0 +1,14 @@
+{
+  "selection": 31,
+  "params": {"field_shape": [4, 513], "field_strides": [520, -1], "chunk_size": 2},
+  "input": {
+    "fixture": {
+      "manifest": "../datasets/codec-input-fixtures-v2/manifest.json",
+      "dataset": "float64-4var-clean-05mb.csv"
+    },
+    "skip_rows": 13,
+    "max_rows": 513
+  },
+  "execution": {"backend": "openmp", "native_threads": 2, "cpu_budget": 2},
+  "repetitions": 3
+}

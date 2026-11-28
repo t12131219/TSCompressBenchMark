@@ -1,0 +1,10 @@
+add_link_options(-Wl,--no-undefined)
+add_compile_options(-ffp-contract=off -fno-fast-math)
+add_library(splineop_c SHARED src/common.c src/engine.c)
+target_include_directories(splineop_c PUBLIC include PRIVATE src)
+target_link_libraries(splineop_c PUBLIC m)
+
+add_library(splineop_candidates SHARED src/candidates.cpp src/initial_speeds.cpp)
+target_include_directories(splineop_candidates PUBLIC include)
+target_include_directories(splineop_candidates SYSTEM PRIVATE vendor/eigen)
+target_compile_definitions(splineop_candidates PRIVATE EIGEN_MPL2_ONLY)

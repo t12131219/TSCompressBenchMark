@@ -1,0 +1,33 @@
+{
+  "selection": "85",
+  "input": {
+    "fixture": {
+      "manifest": "../datasets/codec-input-fixtures-v2/manifest.json",
+      "dataset": "uint64-1var-clean-05mb.csv"
+    },
+    "max_rows": 513,
+    "skip_rows": 17
+  },
+  "repetitions": 3,
+  "params": {
+    "operation": "collect",
+    "chunks_per_packet": 8,
+    "chunks_per_split": 17,
+    "queries": {
+      "samples": [
+        0,
+        512
+      ],
+      "bits": [
+        0,
+        32831
+      ],
+      "ranges": [
+        [
+          127,
+          7
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "selection": 17,
+  "input": {
+    "source": {
+      "path": "../datasets/examples/tsx-axis-values.csv",
+      "format": "csv",
+      "dtype": "float64",
+      "header": true
+    },
+    "skip_rows": 1,
+    "max_rows": 5,
+    "time_axis": {
+      "op": "add_external",
+      "path": "../datasets/examples/tsx-axis-timestamps.csv",
+      "format": "csv",
+      "header": true,
+      "time": {
+        "column": "milliseconds",
+        "unit": "unix_ms"
+      },
+      "alignment": "source_row_index",
+      "source_binding": "896de85678ebdab34bd95fd2fee48ab4cb5e1de0aac29b43dd2d9387c78a8544",
+      "sha256": "c658cfa7168efd73c7d845df2ba1898956b88cc096ea2013571889cca4c94449"
+    }
+  },
+  "repetitions": 1
+}

@@ -1,0 +1,6 @@
+add_link_options(-Wl,--no-undefined)
+add_compile_options(-ffp-contract=off -fno-fast-math)
+find_package(OpenMP REQUIRED COMPONENTS C)
+add_library(cameo_c SHARED src/cameo_c.c)
+target_include_directories(cameo_c PUBLIC include PRIVATE src)
+target_link_libraries(cameo_c PUBLIC m OpenMP::OpenMP_C)

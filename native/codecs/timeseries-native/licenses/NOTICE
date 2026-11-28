@@ -1,0 +1,22 @@
+New adapters, APIs, validation, benchmark and documentation: MIT (LICENSE).
+PAA semantics and corresponding ports derive from Time Series Math Library,
+Copyright 2015 Octavian Hasna, Apache License 2.0; retain upstream/time-series-math
+LICENSE.txt and NOTICE.txt. PMC-MR and Swing ports derive from panagiotisl/chimp,
+Apache 2.0 (upstream/chimp/LICENCE.md). LinearFunction.java explicitly carries
+Copyright 2018 The ModelarDB Contributors, Apache 2.0. Changes: new C/C++
+numerical/array implementation and shared counted byte adapter; original Java
+classes in oracle are unchanged. This is not endorsed by the original authors.
+
+The DFT, DST-II and Hartley kernels use pocketfft from the SciPy 1.11.1
+source tree (pypocketfft revision bf2c431c21213b7c5e23c2f542009b0bd3ec1445).
+The BSD-3-Clause notice is in pocketfft.txt. The Haar decomposition, packet
+and threshold implementations follow PyWavelets 1.4.1 (MIT, Filip Wasilewski
+and the PyWavelets Developers).
+
+Commons Math 3.6.1: Apache 2.0 and third-party notices in vendor/LICENSE-commons-
+math3.txt and vendor/NOTICE-commons-math3.txt; jar is used only to compile/run
+unmodified PAA exceptions and interfaces, not a native runtime dependency.
+
+lyfone/SwingFilters was inspected as a reference only. No license found;
+therefore its checkout is excluded from the source release and none of its
+code is compiled or included in this implementation.

@@ -1,0 +1,5 @@
+add_library(neats_native SHARED src/codec.cpp src/c_api.cpp adapter/integer.c)
+target_include_directories(neats_native PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core ${CMAKE_CURRENT_SOURCE_DIR}/vendor/sdsl/include ${CMAKE_CURRENT_SOURCE_DIR}/vendor/sux)
+target_compile_features(neats_native PRIVATE cxx_std_20)
+target_compile_options(neats_native PRIVATE -O3)
+set_target_properties(neats_native PROPERTIES OUTPUT_NAME basebench_neats)

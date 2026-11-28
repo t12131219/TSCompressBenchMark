@@ -1,0 +1,27 @@
+Native C11 and C++17 reimplementations of Chimp and ChimpN.
+
+Algorithm and upstream implementation:
+  Panagiotis Liakos, Katia Papakonstantinopoulou, Yannis Kotidis
+  Chimp: Efficient Lossless Floating Point Compression for Time Series Databases
+  https://github.com/panagiotisl/chimp
+  https://doi.org/10.14778/3551793.3551852
+  Upstream commit: 320d397157c7e0696b3c64dc1711fc17a3add3da
+  Apache License 2.0 (reference/LICENCE.md).
+
+The native implementations are rewritten, with independent C and C++ state,
+bit I/O and decoder code, raw upstream-compatible sentinel-terminated streams,
+dynamic output allocation and bounds checks. Canonical NaN is reserved as the
+end marker in V2, with explicit input rejection. They retain upstream
+encoding decisions, including the binary32/binary64 ChimpN fallback difference.
+
+reference/src contains unmodified upstream source files. Original authorship
+and third-party bit-stream notices in those files are retained. Java tools
+under tools/ and tests/ are new harnesses, not modifications to upstream.
+
+reference/lib contains offline Java benchmark/test dependencies only:
+  dsiutils 2.7.0: https://github.com/vigna/dsiutils
+  fastutil 8.5.6: https://github.com/vigna/fastutil
+These are not linked into either native library. See their bundled JAR
+metadata and respective upstream projects for third-party licensing.
+
+The rewrite is supplied under the Apache License 2.0 in LICENSE.

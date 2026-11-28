@@ -1,0 +1,7 @@
+add_link_options(-Wl,--no-undefined)
+add_compile_options(-ffp-contract=off -fno-fast-math)
+add_compile_definitions(TS_C_ONLY)
+add_library(ts_c_core SHARED src/extended.c src/haar.cc src/spectrum.cc src/codec.c src/kernels.c)
+target_include_directories(ts_c_core PUBLIC include PRIVATE src vendor/pocketfft)
+target_link_libraries(ts_c_core PUBLIC m)
+target_compile_definitions(ts_c_core PRIVATE POCKETFFT_NO_MULTITHREADING)

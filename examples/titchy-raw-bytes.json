@@ -1,0 +1,23 @@
+{
+  "selection": 85,
+  "input": {
+    "source": {
+      "format": "bytes",
+      "path": "../datasets/codec-input-fixtures-v2/float64-1var-clean-05mb.csv"
+    },
+    "skip_rows": 17,
+    "max_rows": 1539
+  },
+  "params": {
+    "operation": "batch",
+    "bits_per_sample": 24,
+    "endian": 1,
+    "chunks_per_split": 32,
+    "queries": {
+      "samples": [0, 512],
+      "bits": [0, 12311],
+      "ranges": [[127, 7]]
+    }
+  },
+  "repetitions": 3
+}

@@ -1,0 +1,8 @@
+add_library(pcodec_native SHARED src/pcodec.c)
+target_include_directories(pcodec_native PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_definitions(pcodec_native PRIVATE PC_NATIVE_STANDALONE=1)
+set_target_properties(pcodec_native PROPERTIES OUTPUT_NAME basebench_pcodec)
+add_library(pcodec_adapter SHARED adapter/pcodec_adapter.c)
+target_include_directories(pcodec_adapter PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(pcodec_adapter PRIVATE pcodec_native)
+set_target_properties(pcodec_adapter PROPERTIES OUTPUT_NAME basebench_pcodec_adapter)

@@ -1,0 +1,29 @@
+{
+  "workers": 1,
+  "cases": [
+    {
+      "name": "csv",
+      "config": "../../examples/elf-format-csv.json"
+    },
+    {
+      "name": "txt",
+      "config": "../../examples/elf-format-txt.json"
+    },
+    {
+      "name": "npy",
+      "config": "../../examples/elf-format-npy.json"
+    },
+    {
+      "name": "elf-time-axis-rejected",
+      "config": "../../examples/elf-format-npy.json",
+      "input": {
+        "time_axis": {
+          "op": "add_synthetic",
+          "start_unix_ms": 2000,
+          "step_ms": 1
+        }
+      },
+      "expect_rejection": "ELF native input does not accept a time axis"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Sources and licenses
+
+- HIRE original by Gabe Mersy, copyright2023, MIT. Exact unchanged files in upstream/hire, full MIT text there. Frozen commit b8ddff176d58a3cc5473d1af495eb5eee0cea95c. Only HierarchicalSketch is the measured Python core; related wrapper/core read for normalization/packing/backend semantics. Revision experiments excluded.
+- Turbo Range Coder by powturbo, copyright2013–2026, GPL-3.0-or-later in source headers and license. Frozen commit310c5fe605702340a455f3bd32e454c04eb19d31, with libsais submodule c284ba843dd16c159acb976f17bc19382793ea75. Upstream files are byte-for-byte snapshots, not patched. GPL text in LICENSE and third_party/turborc/LICENSE. Full source remains available in the offline source package.
+- libsais by Ilya Grebnov et al., Apache-2.0, full LICENSE/NOTICE preserved in third_party/turborc/libsais. Built libsais.c/libsais16.c through upstream makefile with OPENMP=0.
+- NumPy1.24 pairwise summation structure adapted in src/numeric.c to preserve float decisions. NumPy BSD-3-Clause notices in licenses/NumPy-BSD.txt. Half conversion is a new direct binary64→binary16 ties-to-even implementation, not a float32 cast.
+- New project code (src/include/examples/tests/tools), copyright2026 HIRE rewrite contributors, distributed under GPL-3.0-or-later; combined linked program includes GPL TurboRC. This does not relicense third-party originals or replace their notices.
+
+The dependency source snapshot also contains inactive alternative backends and benchmark utilities with their own original notices. Default linking follows makefile's BWT/libsais closure and is listed in build logs. Source-manifest.json records exact files, hashes, Git source state and submodule identity. No dependency license is inferred from a directory name.
+
+Both upstream checkouts were existing local clean Git trees, not fetched during this run; remote identity checked, network connection failed. The HIRE repository's experimental turborc binary is Mach-O, not this Linux binary. No claim of historical TurboRC output compatibility with that unknown version.
+
+No upstream HIRE or TurboRC file is modified. Changes are new adapters and independent C/C++ implementations, described in engineering.md. C++ interfaces do not count as additional entropy implementations; all versions use the same frozen backend. The primary C static target is pure C, while the combined shared target also links C++ for tests and public RAII interfaces.
+
+2026-11-05 addition: src/multivariate.c, matrix public interfaces/examples/tests and multivariate Python oracle/benchmark implement the complete joint-column grouping profile HIM1. No additional runtime or third-party dependency was introduced; the C11/C++17 hierarchy cores remain separate, matrix/entropy glue shared. The original MultivariateHierarchical and base CompressionAlgorithm are now executed unchanged via AST in reference tools, with explicitly documented I/O and tail/constant adapters. See engineering-multivariate.md for the new scope.

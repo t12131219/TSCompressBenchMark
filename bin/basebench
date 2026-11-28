@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+python=python3
+if [ -x "$root/runtime/bin/python3" ]; then
+    python="$root/runtime/bin/python3"
+    export LD_LIBRARY_PATH="$root/runtime/lib"
+    export PYTHONTZPATH="$root/runtime/share/zoneinfo"
+fi
+exec "$python" -I -S -B -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module("basebench", run_name="__main__", alter_sys=True)' "$root" "$@"

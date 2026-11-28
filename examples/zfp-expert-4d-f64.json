@@ -1,0 +1,33 @@
+{
+  "selection": 31,
+  "params": {
+    "mode": "expert",
+    "parameter": {
+      "minbits": 16,
+      "maxbits": 1536,
+      "maxprec": 21,
+      "minexp": -40
+    },
+    "field_shape": [
+      3,
+      9,
+      4,
+      19
+    ],
+    "chunk_size": 2
+  },
+  "input": {
+    "fixture": {
+      "manifest": "../datasets/codec-input-fixtures-v2/manifest.json",
+      "dataset": "float64-4var-clean-05mb.csv"
+    },
+    "skip_rows": 13,
+    "max_rows": 513
+  },
+  "repetitions": 3,
+  "execution": {
+    "backend": "openmp",
+    "native_threads": 2,
+    "cpu_budget": 2
+  }
+}
