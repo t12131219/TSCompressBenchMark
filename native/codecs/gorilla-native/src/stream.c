@@ -37,7 +37,6 @@ g_status g_encoder_append(g_encoder *e,const g_sample *samples,size_t count) {
         uint64_t t=time_bits(samples[i].timestamp),v=samples[i].bits,d=t-e->time;
         if(!e->count) {uvarint(&e->w,(t<<1)^((t>>63)?UINT64_MAX:0));put(&e->w,v,64);}
         else {
-            uint64_t x=e->value^v;
             if(e->count==1) uvarint(&e->w,d);
             else {
                 uint64_t dod=d-e->delta;
@@ -47,12 +46,7 @@ g_status g_encoder_append(g_encoder *e,const g_sample *samples,size_t count) {
                 else if(fits(dod,20)) {put(&e->w,14,4);put(&e->w,dod,20);}
                 else {put(&e->w,15,4);put(&e->w,dod,64);}
             }
-            if(!x) put(&e->w,0,1);
-            else {
-                unsigned a=leading(x),b=trailing(x);if(a>31)a=31;
-                if(e->lz!=255 && a>=e->lz && b>=e->tz) {put(&e->w,2,2);put(&e->w,x>>e->tz,64-e->lz-e->tz);}
-                else {unsigned sig=64-a-b;put(&e->w,3,2);put(&e->w,a,5);put(&e->w,sig,6);put(&e->w,x>>b,sig);e->lz=a;e->tz=b;}
-            }
+            value_put(&e->w,v,e->value,&e->lz,&e->tz);
         }
         e->time=t;e->value=v;e->delta=e->count?d:0;++e->count;
     }
@@ -116,12 +110,7 @@ g_status g_iterator_next(g_iterator *it,g_sample *out,int *present) {
             if(ones) {bits=ones==1?14:ones==2?17:ones==3?20:64;dod=get(&it->r,bits);if(bits!=64 && dod>(UINT64_C(1)<<(bits-1)))dod-=UINT64_C(1)<<bits;it->delta+=dod;}
         }
         it->time+=it->delta;
-        if(get(&it->r,1)) {
-            unsigned sig;uint64_t x;
-            if(get(&it->r,1)) {it->lz=(unsigned)get(&it->r,5);sig=(unsigned)get(&it->r,6);if(!sig)sig=64;if(it->lz+sig>64)return it->error=G_CORRUPT;it->tz=64-it->lz-sig;}
-            else {if(it->lz==255)return it->error=G_CORRUPT;sig=64-it->lz-it->tz;}
-            x=get(&it->r,sig);if(!x)return it->error=G_CORRUPT;it->value^=x<<it->tz;
-        }
+        it->value=value_get(&it->r,&it->value,&it->lz,&it->tz);
     }
     if(it->r.bad)return it->error=G_CORRUPT;
     ++it->index;

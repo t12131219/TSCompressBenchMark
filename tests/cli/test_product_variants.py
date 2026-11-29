@@ -274,8 +274,7 @@ class VariantTests(unittest.TestCase):
                 self.assertFalse(output.exists())
 
         cfg = self.config("tsx-timestamp-f64", lambda doc: doc["input"].update(time_axis={"op": "drop"}))
-        with self.assertRaisesRegex(ValueError, "requires one timestamp per input row"):
-            check(cfg)
+        self.assertEqual(check(cfg)["time_mode"], "only-v")
 
     def test_tsx_time_measurements_and_subsecond_rejection(self):
         result = self.run_case(EXAMPLES / "tsx-timestamp-f64.json", "tsx")

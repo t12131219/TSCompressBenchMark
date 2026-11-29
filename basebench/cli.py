@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import report, suite
 from .inputs.assessment import InputAssessmentError
+from .runner.delivery import describe_selection
 from .runner.execute import append_saved, check, recover, run, seek_saved
 from .runner.series import train
 from .runner.tba import Codec as TbaCodec
@@ -25,10 +26,19 @@ def main(argv=None):
         if name == "run":
             p.add_argument("--model", type=Path, help="use a saved model or native dictionary")
         if name == "recover":
+            p.add_argument("--layout-simd", choices=("auto", "scalar", "avx2"))
+            p.add_argument("--external-workers", type=int)
+            p.add_argument("--cpu-budget", type=int)
             quality = p.add_mutually_exclusive_group()
             quality.add_argument("--layers", type=int, help="PBEPLA-RR: number of stored layers to recover")
             quality.add_argument("--target-epsilon", type=float, help="PBEPLA-RR: requested absolute error bound")
+        if name == "suite":
+            p.add_argument("--progress", choices=("auto", "live", "log", "off"), default="auto")
+            p.add_argument("--progress-detail", choices=("algorithm", "case"), default="algorithm")
+            p.add_argument("--verify-delivery", action="store_true", help="independently recover and export each successful run")
         if name == "report":
+            p.add_argument("--time-delivery", choices=("V", "T+V", "T+ST+V"),
+                           help="export only cases with the selected delivered time fields")
             view = p.add_mutually_exclusive_group()
             view.add_argument("--stages", action="store_true", help="export measured stage summaries")
             view.add_argument("--stage-samples", action="store_true", help="export individual stage observations")
@@ -58,6 +68,8 @@ def main(argv=None):
     try:
         if args.command == "list":
             selections = json.loads(REGISTRY.read_text(encoding="utf-8"))["selections"]
+            for row in selections:
+                row["column_and_execution_modes"] = describe_selection(row["id"])
             result = {"implemented": [row for row in selections if row["status"] == "implemented"],
                       "pending": [row for row in selections if row["status"] != "implemented"]}
         elif args.command == "check":
@@ -67,9 +79,11 @@ def main(argv=None):
         elif args.command == "train":
             result = train(ROOT, args.config, args.output)
         elif args.command == "suite":
-            result = suite.execute(ROOT, args.config, args.output)
+            result = suite.execute(ROOT, args.config, args.output, progress=args.progress,
+                                   progress_detail=args.progress_detail, verify_delivery=args.verify_delivery)
         elif args.command == "report":
-            result = report.write(args.run, args.output, stages=args.stages, samples=args.stage_samples)
+            result = report.write(args.run, args.output, stages=args.stages, samples=args.stage_samples,
+                                  time_delivery=args.time_delivery)
         elif args.command == "append":
             result = append_saved(ROOT, args.run, args.config, args.output)
         elif args.command == "seek":
@@ -92,7 +106,8 @@ def main(argv=None):
                 output.write(frame)
             result = {"layers": args.layers, "frame_bytes": len(frame)}
         else:
-            result = recover(ROOT, args.run, args.output, layers=args.layers, target_epsilon=args.target_epsilon)
+            result = recover(ROOT, args.run, args.output, layers=args.layers, target_epsilon=args.target_epsilon,
+                             layout_simd=args.layout_simd, external_workers=args.external_workers, cpu_budget=args.cpu_budget)
     except InputAssessmentError as exc:
         parser.exit(1, f"basebench: {exc.status}: {exc}\n")
     except (ValueError, RuntimeError, OSError) as exc:

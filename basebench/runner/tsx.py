@@ -30,7 +30,7 @@ class OnlineTimings(C.Structure):
     _fields_ = [("append_ns", C.c_uint64), ("finish_ns", C.c_uint64)]
 
 
-def options(params, columns, timestamps):
+def options(params, columns, timestamps, *, allow_only_v=False):
     operation = params.get("operation", "batch")
     if operation not in ("batch", "online"):
         raise ValueError("TSXor operation must be batch or online")
@@ -38,7 +38,12 @@ def options(params, columns, timestamps):
     if not 1 <= columns <= MAX_COLUMNS:
         raise ValueError(f"TSXor requires between 1 and {MAX_COLUMNS} value columns")
     if timestamps is None:
-        raise SourceInputReject("TSXor requires one timestamp per input row")
+        if not allow_only_v:
+            raise SourceInputReject("TSXor requires one timestamp per input row")
+        if "block_timestamp" in params or operation != "batch":
+            raise SourceInputReject("TSXor only-V supports batch; block_timestamp and online require a time axis")
+        return {"format": "TSV1", "window": WINDOW, "columns": columns, "operation": operation,
+                "first_output": "finish", "timestamp": False, "block_timestamp": None, "native_time_unit": None}
     block_timestamp = None
     if "block_timestamp" in params:
         block_timestamp = int_option(params, "block_timestamp", None, -(2**63), 2**63 - 1)
@@ -76,6 +81,8 @@ class Tsx:
         self.compress = bind(lib, "tsx_c_encode", encode_args)
         self.compress_online = bind(lib, "tsx_encode_online", [*encode_args, C.POINTER(OnlineTimings)])
         self.decompress = bind(lib, "tsx_c_decode", [ptr, size, ptr, ptr, size, size_ptr, size_ptr])
+        self.compress_values = bind(lib, "tsx_encode_values", [ptr, size, size, ptr, size, size_ptr])
+        self.decompress_values = bind(lib, "tsx_decode_values", [ptr, size, ptr, size, size])
         self.seconds = bind(lib, "tsx_axis_to_seconds", [ptr, size, ptr])
         self.millis = bind(lib, "tsx_axis_to_milliseconds", [ptr, size, ptr])
 
@@ -98,6 +105,35 @@ class Tsx:
         stages.append(Stage("tsx_frame_pack", timing, used.value, len(frame), len(frame), len(frame), "framing"))
         return frame, native, stages
 
+    def encode_values(self, values, rows, columns):
+        (out, capacity), elapsed = measure(self._encode_buffer, rows, columns)
+        stages = [Stage("tsx_allocate_encoded_buffer", elapsed, 0, len(out), len(out), 0)]
+        used = C.c_size_t()
+        status, elapsed = measure(self.compress_values, values, rows, columns, C.byref(out, HEADER.size),
+                                  capacity, C.byref(used))
+        require_success(status, "TSXor only-V encode")
+        frame, packed = measure(self._pack_frame, out, used.value, columns, rows, b"TSV1")
+        stages.append(Stage("tsx_frame_pack", packed, used.value, len(frame), len(frame), len(frame), "framing"))
+        return frame, elapsed, stages
+
+    def decode_values(self, frame, rows, columns):
+        def payload():
+            if len(frame) < HEADER.size or HEADER.unpack_from(frame) != (b"TSV1", 1, WINDOW,
+                    columns if columns <= MAX_INLINE_COLUMNS else 0, rows):
+                raise ValueError("invalid TSXor only-V frame")
+            return C.cast(C.c_char_p(frame), C.c_void_p).value + HEADER.size, len(frame) - HEADER.size
+
+        (ptr, length), unpacked = measure(payload)
+        stages = [Stage("tsx_frame_unpack", unpacked, len(frame), length, 0, 0, "framing")]
+        size = rows * columns * 8
+        result, allocated = measure(C.create_string_buffer, size)
+        stages.append(Stage("tsx_allocate_decoded_buffers", allocated, 0, size, size, 0))
+        status, native = measure(self.decompress_values, ptr, length, result, rows, columns)
+        require_success(status, "TSXor only-V decode")
+        data, copied = measure(C.string_at, result, size)
+        stages.append(Stage("tsx_copy_output", copied, size, size, size, size))
+        return data, None, native, stages
+
     def _encode_buffer(self, rows, columns):
         capacity = self.bound(rows, columns)
         if capacity <= 0:
@@ -117,8 +153,8 @@ class Tsx:
         return target
 
     @staticmethod
-    def _pack_frame(out, used, columns, rows):
-        HEADER.pack_into(out, 0, b"TSX2", 1, WINDOW,
+    def _pack_frame(out, used, columns, rows, magic=b"TSX2"):
+        HEADER.pack_into(out, 0, magic, 1, WINDOW,
                          columns if columns <= MAX_INLINE_COLUMNS else 0, rows)
         return C.string_at(out, HEADER.size + used)
 

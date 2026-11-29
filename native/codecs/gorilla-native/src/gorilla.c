@@ -53,6 +53,19 @@ static void uvarint(writer *w,uint64_t x) {
     while(x>=128) { put(w,(x&127)|128,8); x>>=7; }
     put(w,x,8);
 }
+static void value_put(writer *w, uint64_t value, uint64_t baseline, unsigned *lz, unsigned *tz) {
+    uint64_t x = value ^ baseline;
+    if (!x) { put(w, 0, 1); return; }
+    unsigned a = leading(x), b = trailing(x);
+    if (a > 31) a = 31;
+    if (*lz != 255 && a >= *lz && b >= *tz) {
+        put(w, 2, 2); put(w, x >> *tz, 64 - *lz - *tz);
+    } else {
+        unsigned significant = 64 - a - b;
+        put(w, 3, 2); put(w, a, 5); put(w, significant, 6);
+        put(w, x >> b, significant); *lz = a; *tz = b;
+    }
+}
 /* Prometheus small signed buckets have the asymmetric range
  * [-(2^(b-1)-1), +2^(b-1)], unlike conventional sign extension. */
 static int fits(uint64_t u,unsigned b) {
@@ -85,7 +98,6 @@ g_status g_compress(const g_sample *values,size_t n,g_buffer *out) {
             uint64_t zig=(t<<1)^((t>>63)?UINT64_MAX:0);
             uvarint(&w,zig); put(&w,value,64);
         } else {
-            uint64_t x=prev_v^value;
             delta=t-prev_t;
             if(i==1) uvarint(&w,delta);
             else {
@@ -96,18 +108,7 @@ g_status g_compress(const g_sample *values,size_t n,g_buffer *out) {
                 else if(fits(dod,20)) { put(&w,14,4); put(&w,dod,20); }
                 else { put(&w,15,4); put(&w,dod,64); }
             }
-            if(!x) put(&w,0,1);
-            else {
-                unsigned a=leading(x),b=trailing(x);
-                if(a>31) a=31;
-                if(lz!=255 && a>=lz && b>=tz) {
-                    put(&w,2,2); put(&w,x>>tz,64-lz-tz);
-                } else {
-                    unsigned significant=64-a-b;
-                    put(&w,3,2); put(&w,a,5); put(&w,significant,6);
-                    put(&w,x>>b,significant); lz=a; tz=b;
-                }
-            }
+            value_put(&w,value,prev_v,&lz,&tz);
         }
         prev_t=t; prev_v=value; prev_delta=delta;
     }
@@ -148,6 +149,22 @@ static uint64_t get_uvarint(reader *r) {
     }
     r->bad=1; return 0;
 }
+static uint64_t value_get(reader *r, uint64_t *baseline, unsigned *lz, unsigned *tz) {
+    if (!get(r, 1)) return *baseline;
+    unsigned sig;
+    if (get(r, 1)) {
+        *lz = (unsigned)get(r, 5); sig = (unsigned)get(r, 6);
+        if (!sig) sig = 64;
+        if (*lz + sig > 64) { r->bad = 1; return 0; }
+        *tz = 64 - *lz - sig;
+    } else {
+        if (*lz == 255) { r->bad = 1; return 0; }
+        sig = 64 - *lz - *tz;
+    }
+    uint64_t x = get(r, sig);
+    if (!x) { r->bad = 1; return 0; }
+    return *baseline ^ (x << *tz);
+}
 #ifndef G_STREAM_ONLY
 g_status g_decompress(const uint8_t *p,size_t bytes,size_t max_values,g_array *out) {
     size_t count,i; g_sample *values=NULL;
@@ -180,18 +197,7 @@ g_status g_decompress(const uint8_t *p,size_t bytes,size_t max_values,g_array *o
                 }
             }
             time+=delta;
-            if(get(&r,1)) {
-                uint64_t x; unsigned sig;
-                if(get(&r,1)) {
-                    lz=(unsigned)get(&r,5); sig=(unsigned)get(&r,6);
-                    if(!sig) sig=64;
-                    if(lz+sig>64) goto corrupt;
-                    tz=64-lz-sig;
-                } else { if(lz==255) goto corrupt; sig=64-lz-tz; }
-                x=get(&r,sig);
-                if(!x) goto corrupt;
-                value^=x<<tz;
-            }
+            value = value_get(&r,&value,&lz,&tz);
         }
         if(r.bad) goto corrupt;
         values[i].timestamp=signed_bits(time); values[i].bits=value;
@@ -201,6 +207,12 @@ g_status g_decompress(const uint8_t *p,size_t bytes,size_t max_values,g_array *o
 corrupt:
     free(values); return G_CORRUPT;
 }
+#define VALUES_MAGIC "GOV1"
+#define VALUE_PUT value_put
+#define VALUE_GET value_get
+#define KEEP_BASELINE(v) 1
+#include "gorilla_values.inc"
+
 void g_free(void *p) { free(p); }
 const char *g_strerror(g_status s) {
     switch(s) {

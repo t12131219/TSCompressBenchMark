@@ -89,31 +89,21 @@ static int encode_row(cache *win,const double*x,size_t c,int first,uint8_t*out,s
       insert(win + j, v);
  } *used=p; return 0;
 }
-int tsx_c_decode(const uint8_t *in, size_t bytes,
-                 double *out, int64_t *t, size_t capacity, size_t *nr,
-                 size_t *nc) {
-  if(nr)*nr=0;
-  if(nc)*nc=0;
-  if (!out || !nr || !nc)
-    return -1;
-  tx_frame f;
-  int rc = tx_frame_read(in, bytes, capacity, &f);
-  if (rc)
-    return rc;
-  if ((rc = tx_times_read(&f, t)))
-    return rc;
-  cache *win = (cache *)calloc(f.c, sizeof(cache));
+int tsx_decode_values(const uint8_t *in, size_t bytes, double *out, size_t rows, size_t columns) {
+  if (!tsx_bound(rows, columns) || bytes / columns < 8) return -3;
+  cache *win = (cache *)calloc(columns, sizeof(cache));
   if (!win)
     return -2;
-  size_t p = f.offset;
-  for (size_t j = 0; j < f.c; j++) {
+  size_t p = 0;
+  int rc = 0;
+  for (size_t j = 0; j < columns; j++) {
     uint64_t v = readbig(in + p, 8);
     p += 8;
     tx_store(out + j, v);
     insert(win + j, v);
   }
-  for (size_t i = 1; i < f.n; i++)
-    for (size_t j = 0; j < f.c; j++) {
+  for (size_t i = 1; i < rows; i++)
+    for (size_t j = 0; j < columns; j++) {
       if (p == bytes) {
         rc = -3;
         goto done;
@@ -147,19 +137,49 @@ int tsx_c_decode(const uint8_t *in, size_t bytes,
         v = (readbig(in + p, len) << (8 * tr)) ^ win[j].data[win[j].head + idx];
         p += len;
       }
-      tx_store(out + i * f.c + j, v);
+      tx_store(out + i * columns + j, v);
       insert(win + j, v);
     }
   if (p != bytes) {
     rc = -3;
     goto done;
   }
-  *nr = f.n;
-  *nc = f.c;
-  rc = 0;
 done:
   free(win);
   return rc;
+}
+
+int tsx_encode_values(const double *values, size_t rows, size_t columns,
+                      uint8_t *out, size_t capacity, size_t *used) {
+  *used = 0;
+  if (!tsx_bound(rows, columns) || columns > SIZE_MAX / sizeof(cache)) return -1;
+  cache *win = calloc(columns, sizeof(*win));
+  if (!win) return -2;
+  int rc = 0;
+  for (size_t i = 0; i < rows && !rc; ++i)
+    rc = encode_row(win, values + i * columns, columns, !i, out, capacity, used);
+  free(win);
+  return rc;
+}
+
+int tsx_c_decode(const uint8_t *in, size_t bytes,
+                 double *out, int64_t *t, size_t capacity, size_t *nr,
+                 size_t *nc) {
+  if(nr)*nr=0;
+  if(nc)*nc=0;
+  if (!out || !nr || !nc)
+    return -1;
+  tx_frame f;
+  int rc = tx_frame_read(in, bytes, capacity, &f);
+  if (rc)
+    return rc;
+  if ((rc = tx_times_read(&f, t)))
+    return rc;
+  if ((rc = tsx_decode_values(in + f.offset, bytes - f.offset, out, f.n, f.c)))
+    return rc;
+  *nr = f.n;
+  *nc = f.c;
+  return 0;
 }
 
 /* A context retains compressed bytes, predictor state, and one cache/channel;

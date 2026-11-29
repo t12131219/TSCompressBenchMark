@@ -50,38 +50,55 @@ def prepare_actsd_csv(root, prepared, policy, stages, keep_mask):
     if policy == "reject":
         raise SourceInputReject("ACTSD CSV contains an empty coordinate")
     values, timestamps = prepared.values, prepared.time_axis
-    rows = prepared.shape[0]
-    mx, my = missing["mask"]
+    rows, columns = prepared.shape
     drop = policy == "drop"
-    prepare_missing = bind(library(root, "tsbenchmark-algorithms-native", "libtba_native.so"),
-                           "tba_actsd_prepare_missing", [C.c_void_p, C.c_void_p, C.c_size_t,
-                           C.c_void_p, C.c_void_p, C.c_int, C.c_void_p, C.c_void_p], C.c_size_t)
+    if columns == 2:
+        mx, my = missing["mask"]
+        prepare_missing = bind(library(root, "tsbenchmark-algorithms-native", "libtba_native.so"),
+                               "tba_actsd_prepare_missing", [C.c_void_p, C.c_void_p, C.c_size_t,
+                               C.c_void_p, C.c_void_p, C.c_int, C.c_void_p, C.c_void_p], C.c_size_t)
 
-    def convert():
-        out = C.create_string_buffer(len(values))
-        out_time = C.create_string_buffer(len(timestamps)) if drop and timestamps is not None else None
-        count = prepare_missing(values, timestamps, rows, mx, my, drop, out, out_time)
-        return out[:8 * count], timestamps if out_time is None else out_time[:8 * count], count
+        def convert():
+            out = C.create_string_buffer(len(values))
+            out_time = C.create_string_buffer(len(timestamps)) if drop and timestamps is not None else None
+            count = prepare_missing(values, timestamps, rows, mx, my, drop, out, out_time)
+            return out[:8 * count], timestamps if out_time is None else out_time[:8 * count], count
+    else:
+        masks = missing["mask"]
+        stride = columns * 4
+
+        def convert():
+            if drop:
+                retained = [i for i, flags in enumerate(zip(*masks, strict=True)) if not any(flags)]
+                result = b"".join(values[i * stride:(i + 1) * stride] for i in retained)
+                axis = None if timestamps is None else b"".join(timestamps[i * 8:(i + 1) * 8] for i in retained)
+                return result, axis, len(retained)
+            out = bytearray(values)
+            for col, mask in enumerate(masks):
+                for row, is_missing in enumerate(mask):
+                    if is_missing:
+                        struct.pack_into("<I", out, row * stride + 4 * col, 0x7fc00000)
+            return bytes(out), timestamps, rows
 
     (result, axis, count), timing = measure(convert)
     if stages is not None:
         time_bytes = len(timestamps) if drop and timestamps is not None else 0
         produced = len(result) + (len(axis) if time_bytes else 0)
-        allocated = len(values) + time_bytes + produced
+        allocated = len(values) + time_bytes + produced if columns == 2 else None
         stage = adapter_stage(f"actsd_missing_{policy}", "forward",
-                              [(timing.wall_ns, timing.cpu_ns, len(values) + time_bytes + 2 * rows,
-                                produced, allocated, allocated)], copied_bytes=2 * produced, in_place=False)
+                              [(timing.wall_ns, timing.cpu_ns, len(values) + time_bytes + columns * rows,
+                                produced, allocated, allocated)], copied_bytes=2 * produced if columns == 2 else None, in_place=False)
         stage.update(scope="input_transform", measurement="once_per_window", reused_by="all_repetitions")
         stages.append(stage)
     missing = {k: v for k, v in missing.items() if k != "mask"}
-    missing["after"] = (0, 0)
+    missing["after"] = (0,) * columns
     if keep_mask:
-        missing["mask"] = (bytes(count), bytes(count))
+        missing["mask"] = (bytes(count),) * columns
     provenance = dict(prepared.provenance, actsd_missing_preparation=policy, actsd_dropped_rows=rows-count)
     provenance.pop("values_sha256", None)
     if drop:
         provenance.pop("time_sha256", None)
-    return replace(prepared, values=result, time_axis=axis, shape=(count, 2), missing=missing, provenance=provenance)
+    return replace(prepared, values=result, time_axis=axis, shape=(count, columns), missing=missing, provenance=provenance)
 
 
 def options(selection, params, values, rows, columns, timestamps):

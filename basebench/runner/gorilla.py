@@ -7,6 +7,36 @@ from ..metrics.stages import adapter_stage
 from .native import bind, int_option, library, measure, require_success
 
 
+VALUE_FORMATS = {"7": "GOV1", "8": "X2V1"}
+
+
+class ValueChunk:
+    def __init__(self, root, selection):
+        prefix = "gorilla" if selection == "7" else "xor2"
+        lib = library(root, f"gorilla{'-xor2' if selection == '8' else ''}-native", f"libbasebench_{prefix}.so")
+        ptr, size = C.c_void_p, C.c_size_t
+        self.compress = bind(lib, "bb_values_encode", [ptr, size, ptr, size, C.POINTER(size)])
+        self.decompress = bind(lib, "bb_values_decode", [ptr, size, size, ptr])
+
+    def encode(self, values, rows, copies):
+        capacity = 6 + ((64 + (rows - 1) * 78 + 7) // 8 if rows else 0)
+        buffer = C.create_string_buffer(capacity)
+        used = C.c_size_t()
+        status, timing = measure(self.compress, values, rows, buffer, capacity, C.byref(used))
+        require_success(status, "Gorilla only-V encode")
+        wire, copied = measure(C.string_at, buffer, used.value)
+        copies.append((copied, used.value))
+        return wire, timing
+
+    def decode(self, wire, rows, copies):
+        buffer = C.create_string_buffer(rows * 8)
+        status, timing = measure(self.decompress, wire, len(wire), rows, buffer)
+        require_success(status, "Gorilla only-V decode")
+        restored, copied = measure(C.string_at, buffer, rows * 8)
+        copies.append((copied, rows * 8))
+        return restored, timing
+
+
 def options(params, timestamps, start_axis):
     operation = params.get("operation", "batch")
     if operation not in ("batch", "resume-seek"):

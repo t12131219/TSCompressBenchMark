@@ -256,6 +256,12 @@ x2_status x2_decompress(const uint8_t *p,size_t bytes,size_t max_values,x2_array
 corrupt:
     free(values); return X2_CORRUPT;
 }
+#define VALUES_MAGIC "X2V1"
+#define VALUE_PUT(w,v,b,l,t) value_put(w,v,b,l,t,0)
+#define VALUE_GET(r,b,l,t) value_get(r,b,l,t,0)
+#define KEEP_BASELINE(v) ((v) != X2_STALE_NAN)
+#include "gorilla_values.inc"
+
 void x2_free(void *p) { free(p); }
 const char *x2_strerror(x2_status s) {
     switch(s) {

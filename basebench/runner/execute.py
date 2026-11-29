@@ -5,10 +5,11 @@ import struct
 import time
 from bisect import bisect_left
 from pathlib import Path
+from dataclasses import replace
 from ..inputs.assessment import SourceInputReject, read_artifact
 from ..inputs.typed_input import WIDTH, impute, load, select_column, select_coordinate_column, time_operation
 from ..metrics.stages import adapter_stage, codec_observations, input_preparation_stages
-from . import parallel
+from . import delivery as table_delivery, parallel
 from .elf import block_values_max as elf_block_values_max, encode as elf_encode, decode as elf_decode, validate_values as validate_elf_values, Transport
 from .chimp import validate_values as validate_chimp_values, encode_column as chimp_encode_column, decode_column as chimp_decode_column
 from . import gorilla
@@ -249,7 +250,7 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
                     observe_npy=observe_npy if input_stages is not None else None,
                     actsd_csv_policy=missing, allow_empty=selection in ELF_MODES.keys() | CHIMP_MODES.keys() | GORILLA_SELECTIONS | PCODEC_SELECTIONS | {"86", "88"},
                     native_csv=source_csv and selection in {"86", "87", "88"})
-    if actsd_csv and prepared.dtypes == ("float32", "float32"):
+    if actsd_csv and set(prepared.dtypes) == {"float32"}:
         prepared = tba.prepare_actsd_csv(project_root or Path(__file__).resolve().parents[2],
                                         prepared, missing, input_stages, typed_config.get("retain_missing_mask", False))
     load_ns = time.perf_counter_ns() - started
@@ -269,13 +270,37 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
     return prepared, load_ns
 
 
+DUAL_TIME_SELECTIONS = (GORILLA_SELECTIONS | TSX_SELECTIONS | MIXSIM_SELECTIONS | models.PIECEWISE_MODES.keys()
+                        | models.PLR_SELECTIONS | timed_models.PROFILES.keys() | {"88"})
+
+
+def _time_delivery(doc, prepared):
+    delivery = doc.get("delivery", {})
+    if not isinstance(delivery, dict) or delivery.keys() - {"time_mode", "columns", "independent_rows"}:
+        raise ValueError("delivery permits time_mode, columns and independent_rows")
+    requested = delivery.get("time_mode", "auto")
+    if requested not in ("auto", "tv", "only-v"):
+        raise ValueError("delivery.time_mode must be auto, tv or only-v")
+    selection = str(doc.get("selection"))
+    if selection not in DUAL_TIME_SELECTIONS and requested == "auto":
+        return prepared
+    if prepared.start_axis is not None and prepared.time_axis is None:
+        raise SourceInputReject("a start_time column without a time axis cannot be delivered")
+    if requested == "tv" and prepared.time_axis is None:
+        raise SourceInputReject("delivery.time_mode=tv requires a time axis")
+    if requested == "only-v" and prepared.time_axis is not None:
+        provenance = dict(prepared.provenance, excluded_time_fields=["T", "ST"] if prepared.start_axis is not None else ["T"])
+        return replace(prepared, time_axis=None, start_axis=None, provenance=provenance)
+    return prepared
+
+
 def prepare(config_path: Path, *, model: Path | None = None, project_root=None, input_stages=None):
     doc, typed_config = load_config(config_path)
     parallel.configure(doc)
     if model is not None:
         doc.setdefault("params", {})["model"] = str(model.resolve())
     prepared, load_ns = load_window(doc, typed_config, project_root=project_root, input_stages=input_stages)
-    return doc, prepared, load_ns
+    return doc, _time_delivery(doc, prepared), load_ns
 
 
 def _input_for(doc, prepared):
@@ -372,9 +397,7 @@ def _input_for(doc, prepared):
     if prepared.start_axis is not None and selection != "8":
         raise SourceInputReject("an independent start_time column requires Gorilla XOR2")
     if selection in GORILLA_SELECTIONS:
-        if prepared.time_axis is None:
-            raise SourceInputReject("Gorilla native input requires an explicit or synthetic time axis")
-        if len(prepared.time_axis) != prepared.shape[0] * 8:
+        if prepared.time_axis is not None and len(prepared.time_axis) != prepared.shape[0] * 8:
             raise SourceInputReject("Gorilla requires one int64 timestamp per input row")
         if prepared.shape[0] > 65535:
             raise ValueError("Gorilla native chunks support at most 65535 rows")
@@ -400,7 +423,7 @@ def _input_assessment(selection, prepared, options, input_spec, raw_values):
     values = options.get("value_preparation")
     if values == "minimum_shift":
         native.append("integer_minimum_shift")
-    if selection in GORILLA_SELECTIONS:
+    if selection in GORILLA_SELECTIONS and prepared.time_axis is not None:
         native.append("native_sample_layout_encode")
     if selection in ALP_SELECTIONS and prepared.shape[0] % 1024:
         native.append("alp_pad_tail_vector")
@@ -509,7 +532,12 @@ def _inspect(doc, prepared, load_ns):
         options = {"window": window, "operation": operation, "block_values": block, "first_output": "block end"}
     elif selection in GORILLA_SELECTIONS:
         codec = "Gorilla" if selection == "7" else "Gorilla XOR2"
-        options = gorilla.options(params, timestamps, prepared.start_axis)
+        if timestamps is None:
+            if params.get("operation", "batch") != "batch" or {"split_row", "seek_row", "seek_unix_ms"} & params.keys():
+                raise SourceInputReject("Gorilla only-V supports batch; seek and continuation require a time axis")
+            options = {"operation": "batch", "format": gorilla.VALUE_FORMATS[selection]}
+        else:
+            options = gorilla.options(params, timestamps, prepared.start_axis)
     elif selection in LZBENCH_SELECTIONS:
         codec = lzbench.CODECS[selection][1]
         operation = params.get("operation", "block")
@@ -550,7 +578,7 @@ def _inspect(doc, prepared, load_ns):
         options = {"format": "FPC1", "level": level}
     elif selection in TSX_SELECTIONS:
         codec = tsx.CODECS[selection]
-        options = tsx.options(params, prepared.shape[1], timestamps)
+        options = tsx.options(params, prepared.shape[1], timestamps, allow_only_v=True)
     elif selection in SPRINTZ_SELECTIONS:
         codec = sprintz.CODECS[selection]
         options = sprintz.options(dtype, prepared.shape[1], params, selection)
@@ -604,6 +632,10 @@ def _inspect(doc, prepared, load_ns):
     if coordinate_bytes:
         options.update(coordinate_axis_bytes=coordinate_bytes, coordinate_column=prepared.provenance["coordinate_column"],
                        coordinate_axis_dtype="float64")
+    options["time_mode"] = "tv" if timestamps is not None else "only-v"
+    options["time_mode_requested"] = doc.get("delivery", {}).get("time_mode", "auto")
+    options["time_delivery"] = "T+ST+V" if prepared.start_axis is not None else "T+V" if timestamps is not None else "V"
+    options["time_mode_origin"] = "derived-value-stream" if options.get("format") in {*gorilla.VALUE_FORMATS.values(), "TSV1"} else "existing-codec-operation"
     return {"selection": selection, "version": version, "codec": codec, "dtype": dtype, "shape": prepared.shape,
             "execution": execution, "input_assessment": _input_assessment(selection, prepared, options, doc["input"], values),
             **options, "input_bytes": len(values) + len(timestamps or b"") + len(prepared.start_axis or b"") + coordinate_bytes,
@@ -614,6 +646,14 @@ def _inspect(doc, prepared, load_ns):
 
 def check(config_path: Path, project_root: Path | None = None):
     doc, prepared, load_ns = prepare(config_path, project_root=project_root)
+    project_root = project_root or Path(__file__).resolve().parents[2]
+    plan = table_delivery.plan(project_root, doc, prepared, _check_prepared)
+    if plan is not None:
+        return plan.info(load_ns)
+    return table_delivery.direct_info(doc, _check_prepared(project_root, doc, prepared, load_ns))
+
+
+def _check_prepared(project_root, doc, prepared, load_ns):
     info = _inspect(doc, prepared, load_ns)
     if info["selection"] in NEATS_SELECTIONS:
         neats.input_offset(prepared.column(0), info)
@@ -670,13 +710,25 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
     window_started = time.perf_counter_ns()
     input_stages = []
     doc, prepared, load_ns = prepare(config_path, model=model, project_root=project_root, input_stages=input_stages)
+    plan = table_delivery.plan(project_root, doc, prepared, _check_prepared)
+    if plan is not None:
+        return table_delivery.run(project_root, output, plan, load_ns, input_stages, started)
+    return _run_prepared(project_root, doc, prepared, load_ns, input_stages, started, window_started, output)
+
+
+def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), started=None,
+                  window_started=None, output=None):
+    started = time.perf_counter_ns() if started is None else started
+    window_started = started if window_started is None else window_started
     info = _inspect(doc, prepared, load_ns)
     selection, dtype, values, timestamps = _input_for(doc, prepared)
     elf_mode = ELF_MODES.get(selection)
     chimp_mode = CHIMP_MODES.get(selection)
     gorilla_mode = selection in GORILLA_SELECTIONS
     gorilla_forward_copies, gorilla_reverse_copies = [], []
-    gorilla_codec = gorilla.Gorilla(project_root, selection == "8") if gorilla_mode else None
+    gorilla_values = gorilla_mode and timestamps is None
+    gorilla_codec = (gorilla.ValueChunk(project_root, selection) if gorilla_values else
+                     gorilla.Gorilla(project_root, selection == "8") if gorilla_mode else None)
     chimp_incremental = chimp_mode is not None and info["operation"] == "lifecycle"
     start_axis = prepared.start_axis
     restored_start_axis = None
@@ -804,6 +856,14 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
                 project_root, chimp_mode, dtype, window, frame, prepared.shape[0], chunk_sizes, block_values,
                 incremental=chimp_incremental, stages=reverse_adapters)
             reverse_finished = time.perf_counter_ns()
+        elif gorilla_values:
+            rows = prepared.shape[0]
+            frame, encoded = gorilla_codec.encode(values, rows, gorilla_forward_copies)
+            enc_wall, enc_cpu = encoded.wall_ns, encoded.cpu_ns
+            reverse_started = time.perf_counter_ns()
+            restored, decoded = gorilla_codec.decode(frame, rows, gorilla_reverse_copies)
+            dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
+            reverse_finished = time.perf_counter_ns()
         elif gorilla_mode:
             rows = prepared.shape[0]
             split = info.get("split_row", 0)
@@ -866,12 +926,15 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
         elif tsx_mode:
             rows, cols = prepared.shape
             online = tsx.OnlineTimings() if info["operation"] == "online" else None
-            frame, encoded, forward = tsx_codec.encode(
-                values, timestamps, rows, cols, info["block_timestamp"], online)
-            if online is not None:
-                online_rounds.append({"append_ns": online.append_ns, "finish_ns": online.finish_ns})
+            if timestamps is None:
+                frame, encoded, forward = tsx_codec.encode_values(values, rows, cols)
+            else:
+                frame, encoded, forward = tsx_codec.encode(values, timestamps, rows, cols, info["block_timestamp"], online)
+                if online is not None:
+                    online_rounds.append({"append_ns": online.append_ns, "finish_ns": online.finish_ns})
             reverse_started = time.perf_counter_ns()
-            restored, restored_axis, decoded, reverse = tsx_codec.decode(frame, rows, cols)
+            decode = tsx_codec.decode_values if timestamps is None else tsx_codec.decode
+            restored, restored_axis, decoded, reverse = decode(frame, rows, cols)
             reverse_finished = time.perf_counter_ns()
             enc_wall, enc_cpu = encoded.wall_ns, encoded.cpu_ns
             dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
@@ -1221,8 +1284,9 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
           or restored_start_axis != start_axis):
         raise RuntimeError(f"{codec} lossless recovery differs from its native input")
     delivery_started = time.perf_counter_ns()
-    output.mkdir(parents=True, exist_ok=False)
-    (output / "frame.bin").write_bytes(frame)
+    if output is not None:
+        output.mkdir(parents=True, exist_ok=False)
+        (output / "frame.bin").write_bytes(frame)
     input_bytes = info["input_bytes"]
     meta = {"format": "basebench-frame-v1", "selection": selection, "version": info["version"], "codec": codec,
             "mode": elf_mode if elf_mode is not None else chimp_mode, "dtype": dtype,
@@ -1243,7 +1307,7 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
             "zfp_mode": info["mode"] if zfp_mode else None,
             "zfp_parameter": info["parameter"] if zfp_mode else None,
             "level": info.get("level"),
-            "time_axis_embedded": gorilla_mode, "payload_bytes": len(frame)}
+            "time_axis_embedded": gorilla_mode and not gorilla_values, "payload_bytes": len(frame)}
     if lossy_serf_mode:
         meta.update(requested_epsilon=info["epsilon"], effective_epsilon=encoded.effective_epsilon)
     if (lzbench_mode or entropy_mode) and info.get("input_representation") != "native-typed":
@@ -1261,6 +1325,8 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
                     dictionary_bytes=info["prefix_bytes"], native_payload_bytes=native_payload_bytes)
     if gorilla_mode:
         meta.update(start_time_embedded=start_axis is not None)
+        if gorilla_values:
+            meta["native_format"] = info["format"]
     if chimp_mode is not None or gorilla_mode or tsx_mode:
         meta["operation"] = info["operation"]
     if tsx_mode:
@@ -1321,7 +1387,8 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
     if sprintz_mode:
         meta.update(sprintz_path=info["path"], native_payload_bytes=native_payload_bytes)
     meta_bytes = (json.dumps(meta, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    (output / "frame.json").write_bytes(meta_bytes)
+    if output is not None:
+        (output / "frame.json").write_bytes(meta_bytes)
     delivered = time.perf_counter_ns()
     enc_ns, dec_ns = _median(encode_wall), _median(decode_wall)
     encode_cpu_median = _median([v for v in encode_cpu if v is not None]) if any(v is not None for v in encode_cpu) else None
@@ -1380,12 +1447,13 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
     if continuation:
         stages.extend(lz4_continuation.stages(continuation_forward, "forward"))
         stages.extend(lz4_continuation.stages(continuation_reverse, "reverse"))
-    if gorilla_mode:
+    if gorilla_mode and not gorilla_values:
         sample_layout_bytes = prepared.shape[0] * (24 if selection == "8" else 16)
         stages.append(adapter_stage("native_sample_layout_encode", "forward",
                       ((wall, cpu, input_bytes, sample_layout_bytes, allocated) for wall, cpu, allocated in
                        zip(layout_encode_wall, layout_encode_cpu, layout_encode_alloc, strict=True)),
                       copied_bytes=input_bytes, in_place=False))
+    if gorilla_mode:
         stages.append(gorilla.output_copy_stage("forward", gorilla_forward_copies))
     if forward_shift:
         adapt("integer_minimum_shift", "forward", forward_shift, len(values), len(values), len(values),
@@ -1471,7 +1539,7 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
         stages.extend(lzbench.buffer_stages("reverse", byte_blocks_reverse))
     prefix_bytes = info["prefix_bytes"] if continuation else 0
     codec_input_bytes, codec_restored_bytes = input_bytes - prefix_bytes, restored_bytes - prefix_bytes
-    if gorilla_mode:
+    if gorilla_mode and not gorilla_values:
         codec_input_bytes = codec_restored_bytes = sample_layout_bytes
     if mixsim_mode:
         codec_restored_bytes = len(restored)
@@ -1600,11 +1668,12 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
     if inverse_shift:
         adapt("integer_inverse_shift", "reverse", inverse_shift, len(restored), len(restored), 0,
               copied_bytes=0, in_place=True)
-    if gorilla_mode:
+    if gorilla_mode and not gorilla_values:
         stages.append(adapter_stage("native_sample_layout_decode", "reverse",
                       ((wall, cpu, sample_layout_bytes, restored_bytes, allocated) for wall, cpu, allocated in
                        zip(layout_decode_wall, layout_decode_cpu, layout_decode_alloc, strict=True)),
                       copied_bytes=restored_bytes, in_place=False))
+    if gorilla_mode:
         stages.append(gorilla.output_copy_stage("reverse", gorilla_reverse_copies))
     rec = {"status": "passed", "selection": selection, "codec": codec, "dtype": dtype,
            "shape": list(prepared.shape), "input_bytes": input_bytes, "value_bytes": len(values),
@@ -1620,7 +1689,7 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
            "decode_bytes_per_second": codec_restored_bytes * 1_000_000_000 / dec_ns if dec_ns else None,
            "load_ns": load_ns, "input_representation": info.get("input_representation", "native-typed"), "recovery_exact": not lossy_serf_mode and not (zfp_mode and info["mode"] != "reversible"),
            "max_abs_error": max_abs_error,
-           "output_directory": str(output.resolve()), "execution": info["execution"],
+           "output_directory": str(output.resolve()) if output is not None else None, "execution": info["execution"],
            "performance": {"stages": stages, "end_to_end_ns": time.perf_counter_ns() - started,
                            "window_to_first_frame_ns": first_frame_ns,
                            "frame_delivery_ns": delivered - delivery_started,
@@ -1634,6 +1703,7 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
                                            for index, (elapsed, enc, dec, forward, reverse) in enumerate(
                                                zip(round_wall, encode_wall, decode_wall, forward_wall, reverse_wall, strict=True), 1)]},
            "provenance": prepared.provenance}
+    rec.update({key: info[key] for key in ("time_mode", "time_mode_requested", "time_delivery", "time_mode_origin")})
     if "byte_value_schema" in info:
         rec["byte_value_schema"] = info["byte_value_schema"]
     if lossy_serf_mode:
@@ -1725,7 +1795,7 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
     if gorilla_mode:
         rec["native_input_bytes"] = codec_input_bytes
         rec["codec_options"] = {key: info[key] for key in
-                                ("timestamp_unit", "start_timestamp", "operation", "split_row", "seek_row", "seek_unix_ms") if key in info}
+                                ("format", "timestamp_unit", "start_timestamp", "operation", "split_row", "seek_row", "seek_unix_ms") if key in info}
         if seeks:
             rec["performance"]["seek"] = seeks
     if pcodec_mode:
@@ -1759,6 +1829,9 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
                    codec_options={key: info[key] for key in ("format", "path", "packing", "block_rows", "message_bytes", "backend", "native_threads", "input_layout")})
         if query_rounds:
             rec["performance"]["native_queries"] = {"samples": query_rounds}
+    if output is None:
+        return rec, meta, frame
+    table_delivery.direct_info(doc, rec)
     (output / "records.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return rec
 
@@ -1788,16 +1861,20 @@ def _sprintz_reverse_stages(decoded_rounds, frame_bytes, size):
 def read_saved_frame(run_dir: Path):
     meta = json.loads((run_dir / "frame.json").read_text(encoding="utf-8"))
     wire = (run_dir / "frame.bin").read_bytes()
-    if meta.get("format") != "basebench-frame-v1" or len(wire) != meta["payload_bytes"]:
+    if meta.get("format") not in ("basebench-frame-v1", table_delivery.FORMAT) or len(wire) != meta["payload_bytes"]:
         raise ValueError("invalid frame or payload size")
     return meta, wire
 
 
 def append_saved(project_root: Path, run_dir: Path, config_path: Path, output: Path):
     meta, prior = read_saved_frame(run_dir)
+    if meta["format"] == table_delivery.FORMAT:
+        raise ValueError("append requires a native Gorilla chunk")
     saved_selection = str(meta["selection"])
     if saved_selection not in GORILLA_SELECTIONS:
         raise ValueError("append requires a saved Gorilla XORChunk or XOR2Chunk")
+    if meta.get("native_format") in gorilla.VALUE_FORMATS.values():
+        raise ValueError("append requires a Gorilla T+V frame")
     xor2 = saved_selection == "8"
     if len(prior) < (3 if xor2 else 2) or int.from_bytes(prior[:2], "big") != meta["rows"]:
         raise ValueError("saved Gorilla chunk row count differs from the frame metadata")
@@ -1805,6 +1882,8 @@ def append_saved(project_root: Path, run_dir: Path, config_path: Path, output: P
     selection, _, values, timestamps = _input_for(doc, prepared)
     if selection != saved_selection or doc.get("version", meta["version"]) != meta["version"]:
         raise ValueError("append configuration must select the saved Gorilla algorithm and version")
+    if timestamps is None:
+        raise ValueError("append requires a time axis")
     appended = prepared.shape[0]
     rows = meta["rows"] + appended
     if rows > 65535:
@@ -1832,9 +1911,13 @@ def append_saved(project_root: Path, run_dir: Path, config_path: Path, output: P
 
 def seek_saved(project_root: Path, run_dir: Path, targets: list[int]):
     meta, wire = read_saved_frame(run_dir)
+    if meta["format"] == table_delivery.FORMAT:
+        raise ValueError("seek requires a native Gorilla chunk")
     selection = str(meta["selection"])
     if selection not in GORILLA_SELECTIONS:
         raise ValueError("seek requires a Gorilla XORChunk or XOR2Chunk run")
+    if meta.get("native_format") in gorilla.VALUE_FORMATS.values():
+        raise ValueError("seek requires a Gorilla T+V frame")
     if not targets:
         raise ValueError("seek requires at least one timestamp")
     for target in targets:
@@ -1854,9 +1937,22 @@ def seek_saved(project_root: Path, run_dir: Path, targets: list[int]):
     return {"selection": selection, "queries": queries}
 
 
-def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, target_epsilon=None):
+def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, target_epsilon=None,
+            layout_simd=None, external_workers=None, cpu_budget=None):
     started = time.perf_counter_ns()
     meta, wire = read_saved_frame(run_dir)
+    if meta["format"] == table_delivery.FORMAT:
+        return table_delivery.recover(project_root, output, meta, wire, started, layers=layers,
+                                      target_epsilon=target_epsilon, layout_simd=layout_simd,
+                                      external_workers=external_workers, cpu_budget=cpu_budget)
+    if any(v is not None for v in (layout_simd, external_workers, cpu_budget)):
+        raise ValueError("framework recovery options require an entire-table frame")
+    result, time_axis, start_time, coordinate_axis, recovered = _decode_frame(
+        project_root, meta, wire, layers=layers, target_epsilon=target_epsilon)
+    return _write_recovery(output, result, time_axis, start_time, coordinate_axis, recovered, started)
+
+
+def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None):
     time_axis = start_time = coordinate_axis = None
     recovery_options = {}
     stages = []
@@ -1930,6 +2026,11 @@ def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, tar
             stages=conversions)
         codec_stage(Timing(wall, cpu), len(wire), len(result), len(result)).update(blocks=len(meta["chunk_sizes"]))
         adapter_stages(conversions)
+    elif selection in GORILLA_SELECTIONS and meta.get("native_format") == gorilla.VALUE_FORMATS[selection]:
+        copies = []
+        result, timing = gorilla.ValueChunk(project_root, selection).decode(wire, meta["rows"], copies)
+        codec_stage(timing, len(wire), len(result))
+        stages.append({**gorilla.output_copy_stage("reverse", copies), "measurement": "once_per_recovery"})
     elif meta["codec"] in {"Gorilla", "Gorilla XOR2"}:
         codec = gorilla.Gorilla(project_root, meta["codec"] == "Gorilla XOR2")
         copies = []
@@ -1963,7 +2064,9 @@ def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, tar
             calls=measured.native_calls, blocks=measured.blocks)
         recovery_options["effective_epsilon"] = measured.effective_epsilon
     elif selection in TSX_SELECTIONS:
-        result, time_axis, timing, conversions = tsx.Tsx(project_root).decode(wire, meta["rows"], len(meta["columns"]))
+        codec = tsx.Tsx(project_root)
+        decode = codec.decode_values if meta.get("native_format") == "TSV1" else codec.decode
+        result, time_axis, timing, conversions = decode(wire, meta["rows"], len(meta["columns"]))
         codec_stage(timing, len(wire) - tsx.HEADER.size, len(result) + len(time_axis or b""))
         for step in conversions:
             stage(step.name, step.timing, step.source, step.produced, step.allocated,
@@ -2167,15 +2270,21 @@ def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, tar
     recovered_row_bytes = 8 * len(meta["columns"]) if selection == "80" else 8
     if "recovered_rows" in meta and len(result) != recovered_rows * recovered_row_bytes:
         raise ValueError("recovery length differs from the saved metadata")
-    restored = time.perf_counter_ns()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(result)
-    recovered = {"output": str(output.resolve()), "bytes": len(result), "rows": recovered_rows, "dtype": meta["dtype"], **recovery_options}
+    recovered = {"bytes": len(result), "rows": recovered_rows, "dtype": meta["dtype"], **recovery_options}
     if selection in BYTE_SELECTIONS:
         if "input_representation" in meta:
             recovered["input_representation"] = meta["input_representation"]
         if meta.get("byte_serialization") == "row-major":
             recovered["byte_value_schema"] = _byte_value_schema(meta["dtype"], meta["columns"])
+    recovered["performance"] = {"stages": stages} if stages else {}
+    return result, time_axis, start_time, coordinate_axis, recovered
+
+
+def _write_recovery(output, result, time_axis, start_time, coordinate_axis, recovered, started):
+    restored = time.perf_counter_ns()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(result)
+    recovered["output"] = str(output.resolve())
     if time_axis is not None:
         axis_path = output.with_name(output.name + ".time.bin")
         axis_path.write_bytes(time_axis)
@@ -2191,8 +2300,6 @@ def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, tar
         axis_path.write_bytes(start_time)
         recovered["start_time_output"] = str(axis_path.resolve())
         recovered["start_time_bytes"] = len(start_time)
-    recovered["performance"] = {"input_to_restored_ns": restored - started,
-                                "input_to_written_ns": time.perf_counter_ns() - started}
-    if stages:
-        recovered["performance"]["stages"] = stages
+    recovered["performance"].update(input_to_restored_ns=restored - started,
+                                    input_to_written_ns=time.perf_counter_ns() - started)
     return recovered

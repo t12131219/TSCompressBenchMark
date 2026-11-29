@@ -13,8 +13,8 @@ def cpu_budget(requested=None):
 
 def configure(document):
     execution = document.get("execution", {})
-    if not isinstance(execution, dict) or execution.keys() - {"cpu_budget", "native_threads", "backend"}:
-        raise ValueError("execution permits cpu_budget, native_threads and backend")
+    if not isinstance(execution, dict) or execution.keys() - {"cpu_budget", "native_threads", "backend", "external_workers", "layout_simd"}:
+        raise ValueError("execution permits cpu_budget, native_threads, backend, external_workers and layout_simd")
     params = document.setdefault("params", {})
     selection = str(document.get("selection", ""))
     if "native_threads" in execution:

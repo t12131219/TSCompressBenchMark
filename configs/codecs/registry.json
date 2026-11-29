@@ -265,6 +265,28 @@
     },
     {
       "id": "7",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "derived-value-stream",
+          "requires": "values or declared numeric coordinates",
+          "format": "GOV1",
+          "operations": [
+            "encode",
+            "decode"
+          ],
+          "operation": "batch"
+        }
+      },
       "algorithm": "Gorilla / XORChunk",
       "project": "gorilla-native",
       "native_target": "basebench_gorilla",
@@ -295,6 +317,28 @@
     },
     {
       "id": "8",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "derived-value-stream",
+          "requires": "values or declared numeric coordinates",
+          "format": "X2V1",
+          "operations": [
+            "encode",
+            "decode"
+          ],
+          "operation": "batch"
+        }
+      },
       "algorithm": "Gorilla XOR2",
       "project": "gorilla-xor2-native",
       "native_target": "basebench_xor2",
@@ -672,6 +716,28 @@
     },
     {
       "id": "17",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "derived-value-stream",
+          "requires": "values or declared numeric coordinates",
+          "format": "TSV1",
+          "operations": [
+            "encode",
+            "decode"
+          ],
+          "operation": "batch"
+        }
+      },
       "algorithm": "TSXor",
       "project": "tsx-native",
       "native_target": "tsx_native",
@@ -2609,6 +2675,22 @@
     },
     {
       "id": "60",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PMC-MR",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2698,6 +2780,22 @@
     },
     {
       "id": "62",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "Swing",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2744,6 +2842,22 @@
     },
     {
       "id": "63",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "Greedy PLR",
       "project": "plr-native",
       "native_target": "plr_c",
@@ -2781,6 +2895,22 @@
     },
     {
       "id": "64",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "Optimal PLR",
       "project": "plr-native",
       "native_target": "plr_c",
@@ -3098,6 +3228,22 @@
     },
     {
       "id": "73",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PiecewiseLinearTimeSeriesApproximation DP",
       "project": "piecewise-linear-native",
       "native_target": "pl_cpp",
@@ -3137,6 +3283,22 @@
     },
     {
       "id": "74",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PiecewiseLinearTimeSeriesApproximation Heuristic1",
       "project": "piecewise-linear-native",
       "native_target": "pl_cpp",
@@ -3169,6 +3331,22 @@
     },
     {
       "id": "75",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PiecewiseLinearTimeSeriesApproximation Heuristic2",
       "project": "piecewise-linear-native",
       "native_target": "pl_cpp",
@@ -3201,6 +3379,22 @@
     },
     {
       "id": "76",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PiecewiseLinearTimeSeriesApproximation TopDown",
       "project": "piecewise-linear-native",
       "native_target": "pl_cpp",
@@ -3239,6 +3433,22 @@
     },
     {
       "id": "77",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PiecewiseLinearTimeSeriesApproximation Alternate Flat",
       "project": "piecewise-linear-native",
       "native_target": "pl_cpp",
@@ -3271,6 +3481,22 @@
     },
     {
       "id": "78",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "PiecewiseLinearTimeSeriesApproximation Alternate Linear",
       "project": "piecewise-linear-native",
       "native_target": "pl_cpp",
@@ -3546,6 +3772,22 @@
     },
     {
       "id": "83",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "Mix-Piece",
       "project": "mixsim-native",
       "native_target": "mixsim_c",
@@ -3582,6 +3824,22 @@
     },
     {
       "id": "84",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "Sim-Piece",
       "project": "mixsim-native",
       "native_target": "mixsim_c",
@@ -3801,6 +4059,22 @@
     },
     {
       "id": "88",
+      "time_delivery": {
+        "default": "auto",
+        "modes": [
+          "auto",
+          "tv",
+          "only-v"
+        ],
+        "tv": {
+          "origin": "existing-codec-operation",
+          "requires": "T; ST is supported only by #8"
+        },
+        "only-v": {
+          "origin": "existing-codec-operation",
+          "requires": "values or declared numeric coordinates"
+        }
+      },
       "algorithm": "ACTSD",
       "project": "tsbenchmark-algorithms-native",
       "native_target": "tba_native",

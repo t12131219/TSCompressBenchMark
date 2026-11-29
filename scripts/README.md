@@ -24,4 +24,6 @@
 ./bin/basebench report --run runs/stages-demo --output runs/stages-demo.csv --stages
 ```
 
+`workflows/run-selections.sh` 接受 `--progress auto|live|log|off`、`--progress-detail case` 和 `--verify-delivery`，可跟在输出目录和可选的套件配置路径之后。
+
 源码目录中的 `build.sh`、`package.sh` 和 `test.sh` 分别编译、打包和运行项目自身测试。

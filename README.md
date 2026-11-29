@@ -44,7 +44,9 @@
 
 ## 配置说明
 
-实验通过 JSON 文件配置。可复制 [`examples/elf-f32.json`](examples/elf-f32.json)，用 `selection` 选择算法，将 `input.fixture` 替换为 `input.source` 以读取自己的数据，并用 `input.max_rows` 限制行数。配置中的输入路径相对于配置文件所在目录；命令行参数中的相对路径以当前工作目录为起点。字段说明见[实验配置与结果](docs/experiments.md)。源码和运行包使用相同的配置格式及命令。
+实验通过 JSON 文件配置。可复制 [`examples/elf-f32.json`](examples/elf-f32.json)，用 `selection` 选择算法，将 `input.fixture` 替换为 `input.source` 以读取自己的数据，并用 `input.max_rows` 限制行数。配置中的输入路径相对于配置文件所在目录；命令行参数中的相对路径以当前工作目录为起点。源码和运行包使用相同的配置格式及命令。
+
+整表运行可参考 [`examples/elf-table-f32.json`](examples/elf-table-f32.json)。`delivery.columns` 选择联合或分组交付，`delivery.independent_rows` 划分独立行块；`execution` 分别配置原生线程、框架工作进程和布局后端。支持时间轴的选项可用 `delivery.time_mode` 选择带时间轴或仅值交付。
 
 运行预编译包无需设置环境变量。源码构建可使用以下变量：
 

@@ -1,0 +1,14 @@
+{
+  "selection": 1,
+  "input": {
+    "fixture": {
+      "manifest": "../datasets/codec-input-fixtures-v2/manifest.json",
+      "dataset": "float32-4var-clean-05mb.csv"
+    },
+    "max_rows": 513
+  },
+  "params": {"operation": "lifecycle", "block_values": 64},
+  "delivery": {"columns": "separate", "time_mode": "auto"},
+  "execution": {"cpu_budget": 4, "native_threads": 1, "external_workers": 4, "layout_simd": "auto"},
+  "repetitions": 3
+}
