@@ -1,0 +1,14 @@
+#include "sz3_native.hpp"
+#include "SZ3/api/sz.hpp"
+
+template <>
+void* encode<@type@>(const SZ3::Config& config, const void* data, size_t& used) {
+    return SZ_compress(config, static_cast<const @type@*>(data), used);
+}
+
+template <>
+void* decode<@type@>(SZ3::Config& config, const void* payload, size_t size, size_t rows, size_t cols) {
+    std::unique_ptr<@type@[]> data(SZ_decompress<@type@>(config, static_cast<const char*>(payload), size));
+    const SZ3::Config expected(rows, cols);
+    return config.dims == expected.dims && config.num == expected.num ? data.release() : nullptr;
+}

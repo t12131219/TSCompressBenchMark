@@ -37,4 +37,7 @@ add_subdirectory(codecs/timeseries-native)
 add_subdirectory(codecs/titchy-native)
 add_subdirectory(codecs/tsbenchmark-algorithms-native)
 
+add_subdirectory(codecs/sz2-native)
+add_subdirectory(codecs/sz3-native)
+add_subdirectory(codecs/mgard-x-native)
 add_subdirectory(adapters/layout codecs/layout)

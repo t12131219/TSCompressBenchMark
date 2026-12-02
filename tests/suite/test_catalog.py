@@ -31,8 +31,11 @@ class CatalogTests(unittest.TestCase):
 
     def test_registry_family_differences(self):
         path = ROOT / 'configs/codecs/registry.json'
-        rows = json.loads(path.read_text(encoding='utf-8'))['selections']
-        self.assertEqual(len(rows), 82)
+        registry = json.loads(path.read_text(encoding='utf-8'))
+        rows = registry['selections']
+        self.assertEqual(len(rows), registry['selection_count'])
+        self.assertEqual(len({row['project'] for row in rows}), registry['project_count'])
+        self.assertEqual((registry['selection_count'], registry['project_count']), (86, 32))
         for row in rows:
             with self.subTest(selection=row['id']):
                 self.assertIsInstance(row['family_diff'], str)
@@ -54,7 +57,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([row['id'] for row in rows], ['1', '2', '3', '4'])
         self.assertEqual(rows[0], elf)
         rows = self.cli('list', '--family-group', 'predictive')['implemented']
-        self.assertEqual({row['id'] for row in rows}, {*map(str, range(1, 9)), *map(str, range(16, 22)), '65', '86'})
+        self.assertEqual({row['id'] for row in rows}, {*map(str, range(1, 9)), *map(str, range(16, 22)), '65', '86', '89', '90'})
         self.assertTrue(all(row['family']['group'] == 'predictive' for row in rows))
 
         rows = self.cli('list', '--family', 'elf', '--family', 'zfp', '--family', 'alp',
@@ -92,8 +95,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_family_catalog_and_select_only(self):
         rows = self.cli('list')['implemented']
-        self.assertEqual(len(rows), 82)
-        self.assertEqual({row['id'] for row in rows}, {str(n) for n in (*range(1, 22), *range(28, 89))})
+        self.assertEqual(len(rows), 86)
+        self.assertEqual({row['id'] for row in rows}, {str(n) for n in (*range(1, 22), *range(28, 93))})
         self.assertTrue(all(row['family']['group'] and row['family']['subgroup'] and row['domain']
                             and row['mechanism'] and row['configurations'] for row in rows))
         for family, ids in [('chimp', {'5', '6'}), ('sprintz', {'18', '19', '20', '21'})]:
@@ -120,6 +123,16 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(row['input']['dtype'], ['float64'])
             self.assertTrue((output / name / 'restored.bin').is_file())
             self.assertTrue((output / name / 'recovery.json').is_file())
+
+    def test_sz_quality_tags(self):
+        for codec in ('sz2', 'sz3'):
+            row, = self.cli('list', '--family', codec)['implemented']
+            self.assertEqual(row['family'], {'group': 'predictive', 'subgroup': codec})
+            self.assertEqual(row['column_and_execution_modes']['joint_columns'], 'native')
+            for case in row['configurations']:
+                self.assertEqual(case['tags']['type'], {'group': 'lossy', 'subgroup': 'bounded-error'})
+                self.assertEqual(case['tags']['error_bound']['maximum'], .001)
+                self.assertEqual(case['delivery']['time_fields'], 'V')
 
     def test_stream_output_and_actual_value_type(self):
         cases = [self.case('transport', 'elf-transport-f64'), self.case('elf-lifecycle', 'elf-lifecycle'),

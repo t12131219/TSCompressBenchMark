@@ -1,7 +1,7 @@
 {
   "schema": "basebench-codec-registry-v1",
-  "selection_count": 82,
-  "project_count": 29,
+  "selection_count": 86,
+  "project_count": 32,
   "selections": [
     {
       "id": "1",
@@ -4477,6 +4477,242 @@
         "delivery": "ACTS"
       },
       "example": "examples/actsd-timestamp-f32.json"
+    },
+    {
+      "id": "89",
+      "family": {
+        "group": "predictive",
+        "subgroup": "sz2"
+      },
+      "family_diff": "使用 Lorenzo 预测或线性回归，对预测残差量化后进行熵编码和无损压缩。",
+      "domain": "numeric",
+      "mechanism": [
+        "prediction",
+        "quantization",
+        "entropy-coding"
+      ],
+      "variants": {
+        "sz2-f32": "examples/sz2-f32.json"
+      },
+      "algorithm": "SZ2",
+      "project": "sz2-native",
+      "native_target": "basebench_sz2",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "source": {
+          "project": "SZ2",
+          "revision": "308bd06f0040ec0d5c22fb3fcb0428c306ba4df1",
+          "entry": [
+            "SZ_compress_args",
+            "SZ_decompress"
+          ]
+        },
+        "types": [
+          "float32",
+          "float64",
+          "int8",
+          "uint8",
+          "int16",
+          "uint16",
+          "int32",
+          "uint32",
+          "int64",
+          "uint64"
+        ],
+        "values": "finite floats; int64 range and uint64 maximum must fit in signed 64 bits",
+        "layout": "homogeneous vector or row-major two-dimensional array",
+        "timestamp": "not accepted",
+        "modes": [
+          "ABS",
+          "REL",
+          "ABS_AND_REL",
+          "ABS_OR_REL",
+          "PSNR",
+          "PW_REL"
+        ],
+        "pw_rel_types": [
+          "float32",
+          "float64"
+        ],
+        "execution": "serial encode/decode",
+        "delivery": "upstream native payload with BaseBench metadata"
+      },
+      "example": "examples/sz2-f64.json"
+    },
+    {
+      "id": "90",
+      "family": {
+        "group": "predictive",
+        "subgroup": "sz3"
+      },
+      "family_diff": "按输入数组选择插值或其他预测方法，对预测残差量化后进行熵编码和 Zstd 压缩。",
+      "domain": "numeric",
+      "mechanism": [
+        "prediction",
+        "quantization",
+        "entropy-coding"
+      ],
+      "variants": {
+        "sz3-f32": "examples/sz3-f32.json"
+      },
+      "algorithm": "SZ3",
+      "project": "sz3-native",
+      "native_target": "basebench_sz3",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "source": {
+          "project": "SZ3",
+          "revision": "28387bee81d54f00d4644b1e3f52424b1dcafcc1",
+          "entry": [
+            "SZ_compress",
+            "SZ_decompress"
+          ]
+        },
+        "types": [
+          "float32",
+          "float64",
+          "int8",
+          "uint8",
+          "int16",
+          "uint16",
+          "int32",
+          "uint32",
+          "int64",
+          "uint64"
+        ],
+        "values": "finite floats; 64-bit integers strictly between -2^53 and 2^53",
+        "layout": "homogeneous vector or row-major two-dimensional array",
+        "timestamp": "not accepted",
+        "modes": [
+          "ABS",
+          "REL",
+          "ABS_AND_REL",
+          "ABS_OR_REL",
+          "PSNR",
+          "L2"
+        ],
+        "execution": "serial encode/decode",
+        "delivery": "upstream native payload with BaseBench metadata"
+      },
+      "example": "examples/sz3-f64.json"
+    },
+    {
+      "id": "91",
+      "family": {
+        "group": "transform",
+        "subgroup": "mgard"
+      },
+      "family_diff": "对均匀网格进行多层分解，量化系数后使用 Huffman 编码。",
+      "domain": "numeric",
+      "mechanism": [
+        "multiresolution-transform",
+        "quantization",
+        "entropy-coding"
+      ],
+      "variants": {
+        "mgardx-f32": "examples/mgardx-f32.json"
+      },
+      "algorithm": "MGARD-X",
+      "project": "mgard-x-native",
+      "native_target": "basebench_mgardx",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "source": {
+          "project": "MGARD",
+          "version": "1.7.0",
+          "revision": "febe4511a3c4501a93178de3a69ba053734d131e",
+          "entry": [
+            "compress",
+            "decompress"
+          ]
+        },
+        "types": [
+          "float32",
+          "float64"
+        ],
+        "values": "finite floats",
+        "layout": "uniform vector or row-major 2D grid; each axis at least 3 samples",
+        "timestamp": "not accepted",
+        "modes": [
+          "abs",
+          "rel"
+        ],
+        "execution": "serial or openmp encode/decode",
+        "delivery": "MGARD native payload"
+      },
+      "example": "examples/mgardx-f64.json"
+    },
+    {
+      "id": "92",
+      "family": {
+        "group": "transform",
+        "subgroup": "mgard-mdr"
+      },
+      "family_diff": "保存多层系数的位平面组，按恢复容差选择所需的位平面。",
+      "domain": "numeric",
+      "mechanism": [
+        "multiresolution-transform",
+        "bitplane-coding",
+        "entropy-coding"
+      ],
+      "variants": {
+        "mdrx-huffman-zstd-f64": "examples/mdrx-huffman-zstd-f64.json"
+      },
+      "algorithm": "MDR-X",
+      "project": "mgard-x-native",
+      "native_target": "basebench_mgardx",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "source_contract": {
+        "source": {
+          "project": "MGARD",
+          "version": "1.7.0",
+          "revision": "febe4511a3c4501a93178de3a69ba053734d131e",
+          "entry": [
+            "MDRefactor",
+            "MDRequest",
+            "MDReconstruct"
+          ]
+        },
+        "types": [
+          "float32",
+          "float64"
+        ],
+        "values": "finite floats",
+        "layout": "uniform vector or row-major 2D grid; each axis at least 3 samples",
+        "timestamp": "not accepted",
+        "modes": [
+          "abs",
+          "rel"
+        ],
+        "execution": "serial refactor and reconstruction",
+        "delivery": "MDR1 containing the upstream header, metadata and bitplane groups",
+        "lossless": [
+          "huffman",
+          "huffman_zstd",
+          "bypass"
+        ]
+      },
+      "example": "examples/mdrx-f64.json"
     }
   ]
 }

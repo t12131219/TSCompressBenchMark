@@ -37,7 +37,7 @@ def main(argv=None):
             p.add_argument("--cpu-budget", type=int)
             quality = p.add_mutually_exclusive_group()
             quality.add_argument("--layers", type=int, help="PBEPLA-RR: number of stored layers to recover")
-            quality.add_argument("--target-epsilon", type=float, help="PBEPLA-RR: requested absolute error bound")
+            quality.add_argument("--target-epsilon", type=float, help="PBEPLA-RR or MDR-X: requested absolute error bound")
         if name == "suite":
             batch.add_arguments(p)
             p.add_argument("--preview", action="store_true", help="show selected configurations without running codecs")
