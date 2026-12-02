@@ -4,7 +4,7 @@
 
 ## 功能特性
 
-- 运行 88 个算法选项，覆盖无损压缩和有损近似。
+- 运行 88 个算法选项（来自 34 个原生实现项目，编号 `#1–21` 与 `#28–94`），覆盖无损压缩和有损近似。
 - 读取 CSV、TXT、NPY 或原始字节；按算法选择单列、多列或带时间戳的输入，并可截取行窗口。
 - 在压缩前检查输入是否符合算法要求，运行后记录压缩大小、编解码耗时和恢复结果。
 - 从已保存的压缩帧独立恢复数据，或批量运行多组配置并将结果导出为 CSV。
@@ -48,8 +48,6 @@
 
 整表运行可参考 [`examples/elf-table-f32.json`](examples/elf-table-f32.json)。`delivery.columns` 选择联合或分组交付，`delivery.independent_rows` 划分独立行块；`execution` 分别配置原生线程、框架工作进程和布局后端。支持时间轴的选项可用 `delivery.time_mode` 选择带时间轴或仅值交付。
 
-[#89 Camel 示例](examples/camel-f64.json)使用单列 `float64` 数据，不编码时间轴；多列输入由框架逐列处理。`params.block_values` 默认为 1,000。输入值必须有限、绝对值不超过 `INT32_MAX`，块内相邻值截断为整数后的差值绝对值必须小于 65,536。小数部分最多保留三位，舍入进位时小数部分归零，整数部分保持原值。
-
 运行预编译包无需设置环境变量。源码构建可使用以下变量：
 
 | 变量名 | 是否必填 | 默认值 | 说明 | 示例 |
@@ -77,6 +75,32 @@
 
 `./bin/basebench list --selection 31` 显示 ZFP 的家族、具名配置和恢复类型。家族属于算法编号，恢复类型由配置决定。例如，ZFP 的可逆模式属于 `lossless`，固定码率模式属于 `lossy`。
 
+在套件 JSON 顶层使用 `select`。同一字段中的值取并集，不同字段取交集。例如，下列套件选择 ELF 和 Chimp 家族的无损流式配置：
+
+```json
+{
+  "select": {
+    "family": {"subgroup": ["elf", "chimp"]},
+    "type": {"group": ["lossless"]},
+    "processing": {"input": ["stream"]}
+  }
+}
+```
+
+还可按 `family.group`、`type.subgroup`、`domain`、`mechanism`、`input.dtype`、`processing.first_output`、`metric` 和 `control` 限定范围。只写 `select` 会筛选项目登记的代表用例和具名配置；同时写 `cases` 则只筛选显式列出的用例，按参数覆盖后的配置判定。代表用例可能使用不同数据集或类型。同数据的性能比较应通过 `cases` 指定相同的输入、行范围和交付要求。
+
+```sh
+./bin/basebench suite --config configs/suites/zfp-compare.json --preview
+./bin/basebench suite --config configs/suites/zfp-compare.json --output runs/zfp-compare --verify-delivery
+```
+
+预览不运行编解码器，列出入选配置、实际值列类型、恢复对象及算法编号数。示例套件在同一列 `float64` 上运行两种 ZFP 模式；在 `select` 中加上 `"type": {"group": ["lossless"]}` 即可只运行可逆模式。批次结果及其 CSV 报告保留选择标签，误差与吞吐量仍由实际运行测量。对于登记了误差界的配置，可在 `select` 中加入 `"error_bound": {"at_most": 0.25}`，筛选有效上界不超过指定值的配置。
+
+### 算法 #89–#94 使用说明
+
+- **Camel（#89）**：[`examples/camel-f64.json`](examples/camel-f64.json) 使用单列 `float64` 数据，不编码时间轴；多列输入由框架逐列处理。`params.block_values` 默认为 1,000。输入值必须有限、绝对值不超过 `INT32_MAX`，块内相邻值截断为整数后的差值绝对值必须小于 65,536。小数部分最多保留三位，舍入进位时小数部分归零，整数部分保持原值。
+- **FPZIP（#90）**：[`examples/fpzip-f64.json`](examples/fpzip-f64.json)、[`examples/fpzip-f32.json`](examples/fpzip-f32.json) 与 [`examples/fpzip-prec16-f64.json`](examples/fpzip-prec16-f64.json) 支持 `float32` 和 `float64`，同类型多列数据按二维数组处理。`params.prec` 默认为 0，表示无损压缩；设置压缩精度时，`float32` 支持 2 至 32，`float64` 支持 4 至 64 的偶数。该算法仅处理数值，不编码时间轴。
+
 **SZ2（#91）与 SZ3（#92）。** 两者接收仅值输入，支持同类型的 `float32`、`float64` 和 8、16、32、64 位有符号或无符号整数。单列按一维数组压缩，多列按行优先顺序作为同一个二维数组压缩。`frame.bin` 保存上游原生载荷；`recover` 使用随附的 `frame.json` 恢复数据。
 
 | `params.mode` | 所需参数 | 含义 |
@@ -90,7 +114,7 @@
 
 上游根据 PSNR 和 L2 目标估算逐点容限。运行结果中的 `sz_quality` 报告实测误差以及是否达到目标。SZ2 的 64 位整数极差及 `uint64` 最大值须能用 `int64` 表示；SZ3 的 64 位整数绝对值须小于 `2^53`。
 
-```bash
+```sh
 ./bin/basebench run --config examples/sz2-f64.json --output runs/sz2
 ./bin/basebench run --config examples/sz3-f32.json --output runs/sz3
 ```
@@ -112,27 +136,6 @@
 ./bin/basebench run --config examples/mdrx-huffman-zstd-f64.json --output runs/mdrx
 ./bin/basebench recover --run runs/mdrx --output runs/mdrx-finer.bin --target-epsilon 0.0001
 ```
-
-在套件 JSON 顶层使用 `select`。同一字段中的值取并集，不同字段取交集。例如，下列套件选择 ELF 和 Chimp 家族的无损流式配置：
-
-```json
-{
-  "select": {
-    "family": {"subgroup": ["elf", "chimp"]},
-    "type": {"group": ["lossless"]},
-    "processing": {"input": ["stream"]}
-  }
-}
-```
-
-还可按 `family.group`、`type.subgroup`、`domain`、`mechanism`、`input.dtype`、`processing.first_output`、`metric` 和 `control` 限定范围。只写 `select` 会筛选项目登记的代表用例和具名配置；同时写 `cases` 则只筛选显式列出的用例，按参数覆盖后的配置判定。代表用例可能使用不同数据集或类型。同数据的性能比较应通过 `cases` 指定相同的输入、行范围和交付要求。
-
-```sh
-./bin/basebench suite --config configs/suites/zfp-compare.json --preview
-./bin/basebench suite --config configs/suites/zfp-compare.json --output runs/zfp-compare --verify-delivery
-```
-
-预览不运行编解码器，列出入选配置、实际值列类型、恢复对象及算法编号数。示例套件在同一列 `float64` 上运行两种 ZFP 模式；在 `select` 中加上 `"type": {"group": ["lossless"]}` 即可只运行可逆模式。批次结果及其 CSV 报告保留选择标签，误差与吞吐量仍由实际运行测量。对于登记了误差界的配置，可在 `select` 中加入 `"error_bound": {"at_most": 0.25}`，筛选有效上界不超过指定值的配置。
 
 ## 从源码构建
 
@@ -186,5 +189,3 @@ Git 仓库随附小型样例。大型数据集单独分发；将取得的数据�
 3. **输出路径已存在**：为本次运行指定新的 `--output` 路径。保留上一次的 `frame.bin` 和 `frame.json` 可供后续恢复。
 4. **提示 `read-error` 或 `source-input-reject`**：前者应检查数据路径和文件格式；后者应核对所选算法要求的数据类型、列数和时间轴。
 5. **算法提示 CPU 指令集不受支持**：HIRE 需要 `x86-64-v3`；Sprintz 需要 AVX2、BMI、BMI2、LZCNT 和 POPCNT；LZSSE 需要 SSE4.1。可先运行快速开始中的 ELF 示例。
-
-[#90 FPZIP 示例](examples/fpzip-f64.json)支持 `float32` 和 `float64`，同类型多列数据按二维数组处理。`params.prec` 默认为 0，表示无损压缩；设置压缩精度时，`float32` 支持 2 至 32，`float64` 支持 4 至 64 的偶数。该算法仅处理数值，不编码时间轴。
