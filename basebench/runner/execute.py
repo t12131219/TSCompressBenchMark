@@ -24,7 +24,7 @@ from . import neats
 from . import fpc
 from . import tsx
 from . import sprintz
-from . import zfp
+from . import mgardx, sz, sz2, sz3, zfp
 from . import series, mixsim, models, spline, word, corad, hire, tba, timed_models
 
 ELF_MODES = {"1": 0, "2": 1, "3": 2, "4": 3}
@@ -43,17 +43,22 @@ FPC_SELECTIONS = set(fpc.CODECS)
 TSX_SELECTIONS = set(tsx.CODECS)
 SPRINTZ_SELECTIONS = set(sprintz.CODECS)
 ZFP_SELECTIONS = set(zfp.CODECS)
+MGARDX_SELECTIONS = set(mgardx.CODECS)
+SZ2_SELECTIONS = set(sz2.CODECS)
+SZ3_SELECTIONS = set(sz3.CODECS)
+SZ_FAMILIES = {**dict.fromkeys(SZ2_SELECTIONS, sz2), **dict.fromkeys(SZ3_SELECTIONS, sz3)}
+SZ_SELECTIONS = SZ2_SELECTIONS | SZ3_SELECTIONS
 SERIES_SELECTIONS = set(series.CODECS)
 MIXSIM_SELECTIONS = set(mixsim.CODECS)
 MODEL_SELECTIONS = set(models.CODECS)
 WORD_SELECTIONS = set(word.CODECS)
 TABLE_FAMILIES = {selection: family for family in (corad, hire, tba) for selection in family.CODECS}
 TABLE_SELECTIONS = set(TABLE_FAMILIES)
-NATIVE_MULTICOLUMN = FPZIP_SELECTIONS | TSX_SELECTIONS | SPRINTZ_SELECTIONS | ZFP_SELECTIONS | spline.SELECTIONS | {"80", "82", "88"}
+NATIVE_MULTICOLUMN = FPZIP_SELECTIONS | TSX_SELECTIONS | SPRINTZ_SELECTIONS | ZFP_SELECTIONS | SZ_SELECTIONS | MGARDX_SELECTIONS | spline.SELECTIONS | {"80", "82", "88"}
 FLOAT_DTYPES = {"float32", "float64"}
 BINARY64_WORD_SELECTIONS = FPC_SELECTIONS | GORILLA_SELECTIONS | TSX_SELECTIONS
 DECODE_FRAME_PREPARATION = {camel.FRAME_UNPACK, neats.MODEL_LOAD, "elf_prepare_bit_lengths", "elf_prepare_packet_lengths", "alp_inspect_header", "zfp_frame_unpack", "cameo_frame_unpack", "dct_frame_unpack", "tsf2_unpack_coefficients", "tsf2_unpack_model"}
-ENCODE_FRAME_EXPORT = {camel.FRAME_PACK, "elf_copy_encoded_payload", "elf_export_bit_lengths", "elf_export_packet_lengths",
+ENCODE_FRAME_EXPORT = {camel.FRAME_PACK, "mgardx_copy_payload", "sz_copy_payload", "elf_copy_encoded_payload", "elf_export_bit_lengths", "elf_export_packet_lengths",
                       "chimp_copy_encoded_blocks", "chimp_join_encoded_blocks",
                        "alp_copy_encoded_frame", "neats_copy_encoded_frame",
                        "sprintz_copy_native_encoded_blocks", "sprintz_copy_encoded_blocks", "sprintz_frame_pack", "zfp_frame_pack", "zfp_copy_encoded_frame",
@@ -340,7 +345,7 @@ def _input_for(doc, prepared):
     if selection not in (ELF_MODES.keys() | CHIMP_MODES.keys() | CAMEL_SELECTIONS | FPZIP_SELECTIONS | GORILLA_SELECTIONS | LZBENCH_SELECTIONS
                          | ENTROPY_SELECTIONS | ALP_SELECTIONS | PCODEC_SELECTIONS | SERF_SELECTIONS
                          | NEATS_SELECTIONS | FPC_SELECTIONS | TSX_SELECTIONS
-                         | ZFP_SELECTIONS | SPRINTZ_SELECTIONS | SERIES_SELECTIONS | MODEL_SELECTIONS | WORD_SELECTIONS | TABLE_SELECTIONS):
+                         | ZFP_SELECTIONS | SZ_SELECTIONS | MGARDX_SELECTIONS | SPRINTZ_SELECTIONS | SERIES_SELECTIONS | MODEL_SELECTIONS | WORD_SELECTIONS | TABLE_SELECTIONS):
         raise ValueError(f"selection {selection!r} is unavailable in this build")
     if selection in LZBENCH_SELECTIONS:
         codec = lzbench.CODECS[selection][1]
@@ -360,6 +365,10 @@ def _input_for(doc, prepared):
         codec = tsx.CODECS[selection]
     elif selection in SPRINTZ_SELECTIONS:
         codec = sprintz.CODECS[selection]
+    elif selection in MGARDX_SELECTIONS:
+        codec = mgardx.CODECS[selection]
+    elif selection in SZ_SELECTIONS:
+        codec = SZ_FAMILIES[selection].CODECS[selection]
     elif selection in ZFP_SELECTIONS:
         codec = zfp.CODECS[selection]
     elif selection in SERIES_SELECTIONS:
@@ -409,6 +418,16 @@ def _input_for(doc, prepared):
         raise SourceInputReject(f"{codec} native input requires int64; received {dtype}")
     if selection in FPZIP_SELECTIONS and (dtype not in fpzip.TYPE_CODES or len(set(prepared.dtypes)) != 1 or not prepared.shape[0]):
         raise SourceInputReject("FPZIP requires nonempty homogeneous float32 or float64 columns")
+    if selection in MGARDX_SELECTIONS:
+        if dtype not in FLOAT_DTYPES or len(set(prepared.dtypes)) != 1:
+            raise SourceInputReject(f"{codec} requires homogeneous float32 or float64 columns")
+        if prepared.coordinate_axis is not None:
+            raise SourceInputReject(f"{codec} native input does not accept a coordinate axis")
+    if selection in SZ_SELECTIONS:
+        if dtype not in sz.TYPE_CODES or len(set(prepared.dtypes)) != 1:
+            raise SourceInputReject(f"{codec} requires homogeneous float32, float64 or integer columns")
+        if prepared.coordinate_axis is not None:
+            raise SourceInputReject(f"{codec} native input does not accept a coordinate axis")
     if selection in ZFP_SELECTIONS and (dtype not in zfp.TYPE_CODES or len(set(prepared.dtypes)) != 1):
         raise SourceInputReject("ZFP requires homogeneous int32, int64, float32 or float64 columns")
     if selection in PCODEC_SELECTIONS and dtype not in pcodec.TYPE_CODES:
@@ -624,6 +643,12 @@ def _inspect(doc, prepared, load_ns):
     elif selection in SPRINTZ_SELECTIONS:
         codec = sprintz.CODECS[selection]
         options = sprintz.options(dtype, prepared.shape[1], params, selection)
+    elif selection in MGARDX_SELECTIONS:
+        codec = mgardx.CODECS[selection]
+        options = mgardx.options(selection, params, dtype, values, *prepared.shape)
+    elif selection in SZ_SELECTIONS:
+        codec = SZ_FAMILIES[selection].CODECS[selection]
+        options = sz.options(codec, params, dtype, values)
     elif selection in ZFP_SELECTIONS:
         codec = zfp.CODECS[selection]
         options = zfp.options(dtype, prepared.shape[1], params, values, prepared.shape[0])
@@ -749,6 +774,10 @@ def _check_native_codec(root, prepared, info):
         fpc.FPC(root)
     elif selection in TSX_SELECTIONS:
         tsx.Tsx(root)
+    elif selection in MGARDX_SELECTIONS:
+        mgardx.Codec(root, selection)
+    elif selection in SZ_SELECTIONS:
+        SZ_FAMILIES[selection].Codec(root)
     elif selection in ZFP_SELECTIONS and info['backend'] != 'cuda':
         (zfp.Array if info['operation'] == 'array' else zfp.Zfp)(root)
 
@@ -906,6 +935,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     tsx_mode = selection in TSX_SELECTIONS
     tsx_codec = tsx.Tsx(project_root) if tsx_mode else None
     tsx_stages = {}
+    mgard_codec = mgardx.Codec(project_root, selection) if selection in MGARDX_SELECTIONS else None
+    sz_codec = SZ_FAMILIES[selection].Codec(project_root) if selection in SZ_SELECTIONS else None
     zfp_mode = selection in ZFP_SELECTIONS
     zfp_array = zfp_mode and info["operation"] == "array"
     zfp_codec = (zfp.Array if zfp_array else zfp.Zfp)(project_root) if zfp_mode else None
@@ -936,7 +967,7 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         chunk_count = (data_bytes + block_bytes - 1) // block_bytes
     if entropy_mode:
         chunk_count = (len(values) + entropy.BLOCK - 1) // entropy.BLOCK
-    calls_per_repetition = (1 if elf_mode is not None or gorilla_mode or pcodec_mode or lossy_serf_mode or neats_mode or fpc_mode or tsx_mode or zfp_mode or series_codec or model_codec or word_codec or table_codec or alp_mode or camel_codec or fpzip_codec else chunk_count)
+    calls_per_repetition = (1 if elf_mode is not None or gorilla_mode or pcodec_mode or lossy_serf_mode or neats_mode or fpc_mode or tsx_mode or zfp_mode or sz_codec or mgard_codec or series_codec or model_codec or word_codec or table_codec or alp_mode or camel_codec or fpzip_codec else chunk_count)
     if sprintz_mode:
         calls_per_repetition = ((prepared.shape[0] + info["block_rows"] - 1) // info["block_rows"])
     if selection == "79":
@@ -1103,6 +1134,34 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
             sprintz_decoded_rounds.append(decoded._replace(data=b""))
             restored = decoded.data
             dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+        elif mgard_codec:
+            encoded = mgard_codec.encode(values, dtype, *prepared.shape, info)
+            frame = encoded.data
+            reverse_started = time.perf_counter_ns()
+            threads = info['native_threads'] if info['backend'] == 'openmp' else 0
+            decoded = mgard_codec.decode(frame, dtype, *prepared.shape, threads=threads)
+            reverse_finished = time.perf_counter_ns()
+            restored = decoded.data
+            forward_adapters.extend(encoded.options['adapter_stages'])
+            reverse_adapters.extend(decoded.options['adapter_stages'])
+            enc_wall, dec_wall = encoded.timing.wall_ns, decoded.timing.wall_ns
+            enc_cpu = encoded.timing.cpu_ns if threads <= 1 else None
+            dec_cpu = decoded.timing.cpu_ns if threads <= 1 else None
+            native_payload_bytes = encoded.options['native_payload_bytes']
+            chunk_sizes = None
+        elif sz_codec:
+            encoded = sz_codec.encode(values, dtype, *prepared.shape, info)
+            frame = encoded.data
+            reverse_started = time.perf_counter_ns()
+            decoded = sz_codec.decode(frame, dtype, *prepared.shape)
+            reverse_finished = time.perf_counter_ns()
+            restored = decoded.data
+            forward_adapters.extend(encoded.options["adapter_stages"])
+            reverse_adapters.extend(decoded.options["adapter_stages"])
+            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+            native_payload_bytes = len(frame)
+            chunk_sizes = None
         elif zfp_mode:
             if zfp_array:
                 zfp_encoded = zfp_codec.encode(values, dtype, *prepared.shape, info)
@@ -1363,6 +1422,12 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     if tsx_mode or selection == "88":
         if restored != values or restored_axis != timestamps:
             raise RuntimeError(f"{codec} recovery differs from its native input")
+    elif mgard_codec:
+        mgard_quality = mgardx.quality(selection, values, restored, dtype, info)
+        max_abs_error = mgard_quality['max_abs_error']
+    elif sz_codec:
+        sz_quality = sz.quality(values, restored, dtype, info)
+        max_abs_error = sz_quality["max_abs_error"]
     elif zfp_mode and info["mode"] != "reversible":
         code = "<" + zfp.PACK_CODES[dtype]
         comparable = values
@@ -1538,6 +1603,12 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     if neats_mode:
         meta.update(native_format=info["format"], bpc=info["bpc"], backend=info["backend"],
                     inverse_offset=str(encoded.offset) if encoded.offset is not None else None)
+    if mgard_codec:
+        meta.update(native_format=info['format'], native_payload_bytes=native_payload_bytes,
+                    codec_options={key: info[key] for key in mgardx.OPTION_KEYS if key in info})
+    if sz_codec:
+        meta.update(native_payload_bytes=native_payload_bytes,
+                    codec_options={key: info[key] for key in sz.OPTION_KEYS if key in info})
     if sprintz_mode:
         meta.update(sprintz_path=info["path"], native_payload_bytes=native_payload_bytes)
     meta_bytes = (json.dumps(meta, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
@@ -1816,6 +1887,12 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         stage.update(backend=decoded.backend, backend_lanes=decoded.lanes, native_threads=1)
         for sample, (backend, lanes, _) in zip(stage["samples"], neats_execution, strict=True):
             sample.update(backend=backend, backend_lanes=lanes)
+    if mgard_codec:
+        for stage in stages[-2:]:
+            stage.update(backend=info['backend'], native_threads=info['native_threads'])
+    if sz_codec:
+        for stage in stages[-2:]:
+            stage.update(backend="serial", native_threads=1)
     if zfp_mode:
         encoding, decoding = stages[-2:]
         encoding.update(backend=info["backend"], native_threads=max(zfp_workers, default=None))
@@ -1980,6 +2057,12 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         rec.update(native_payload_bytes=native_payload_bytes, codec_options={"mode": info["mode"],
                    "encode_counts": alp_encoded.options, **alp_decoded.options})
         rec["execution"]["backend"] = alp_paths[-1]
+    if mgard_codec:
+        rec.update(native_payload_bytes=native_payload_bytes, codec_options=meta['codec_options'],
+                   mgard_quality=mgard_quality, recovery_exact=mgard_quality['bitwise_exact'])
+    if sz_codec:
+        rec.update(native_payload_bytes=native_payload_bytes, codec_options=meta["codec_options"],
+                   sz_quality=sz_quality, recovery_exact=sz_quality["bitwise_exact"])
     if zfp_mode:
         rec.update(native_payload_bytes=native_payload_bytes,
                    codec_options={key: info[key] for key in
@@ -2133,9 +2216,12 @@ def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None,
     recovery_options = {}
     stages = []
     selection = str(meta["selection"])
-    if layers is not None or target_epsilon is not None:
+    if selection == '94' and layers is None:
+        if target_epsilon is not None:
+            target_epsilon = float_option({'target_epsilon': target_epsilon}, 'target_epsilon', None, positive=True)
+    elif layers is not None or target_epsilon is not None:
         if selection != "87":
-            raise ValueError("recovery layer and error-bound options require PBEPLA-RR")
+            raise ValueError("recovery layers require PBEPLA-RR; target_epsilon requires PBEPLA-RR or MDR-X")
         if layers is not None and target_epsilon is not None:
             raise ValueError("choose either layers or target_epsilon for PBEPLA-RR recovery")
         if layers is not None:
@@ -2276,6 +2362,26 @@ def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None,
         codec_stage(decoded.timing, decoded.payload_bytes, len(result), len(result)).update(
             blocks=decoded.blocks, output_buffer_peak_bytes=decoded.max_block_bytes, backend="avx2")
         stages.extend(conversions)
+    elif selection in MGARDX_SELECTIONS:
+        if meta['version'] != 'unique-v1':
+            raise ValueError(f"unsupported {meta['codec']} payload version: {meta['version']}")
+        decoded = mgardx.Codec(project_root, selection).decode(
+            wire, meta['dtype'], meta['rows'], len(meta['columns']), target=target_epsilon or 0)
+        result = decoded.data
+        codec_stage(decoded.timing, decoded.options['native_payload_bytes'], len(result), decoded.buffer_bytes).update(
+            backend='serial', native_threads=1)
+        adapter_stages(decoded.options['adapter_stages'])
+        if target_epsilon is not None:
+            recovery_options['target_epsilon'] = target_epsilon
+    elif selection in SZ_SELECTIONS:
+        if meta["version"] != "unique-v1":
+            raise ValueError(f"unsupported {meta['codec']} payload version: {meta['version']}")
+        decoded = SZ_FAMILIES[selection].Codec(project_root).decode(
+            wire, meta["dtype"], meta["rows"], len(meta["columns"]))
+        result = decoded.data
+        codec_stage(decoded.timing, len(wire), len(result), decoded.buffer_bytes).update(
+            backend="serial", native_threads=1)
+        adapter_stages(decoded.options["adapter_stages"])
     elif selection in ZFP_SELECTIONS:
         array = wire.startswith((b"ZPA1", b"ZPA2"))
         decoded = (zfp.Array(project_root) if array else zfp.Zfp(project_root)).decode(wire)

@@ -203,13 +203,16 @@ class TimeDeliveryTests(unittest.TestCase):
                    for members in group.values() for member in members}
         expected = {'7', '8', '17', '60', '62', '63', '64', *(str(n) for n in range(73, 79)), '83', '84', '88'}
         flat = {row['id']: row['column_and_execution_modes'] for row in listing['implemented']}
-        self.assertEqual({key for key, modes in flat.items() if 'time_modes' in modes}, expected | {'89'})
+        value_only = {'89': 'CML1', '90': 'fpzip', '91': 'SZ2', '92': 'SZ3', '93': 'MGARD', '94': 'MDR1'}
+        self.assertEqual({key for key, modes in flat.items() if 'time_modes' in modes}, expected | value_only.keys())
         for key in expected:
             self.assertEqual(flat[key], entries[key])
             self.assertEqual(set(flat[key]['time_modes']), {'auto', 'tv', 'only-v'})
             self.assertTrue(flat[key]['only_v']['entry'])
             self.assertTrue(flat[key]['only_v']['limitations'])
         self.assertIn('coordinate_column', flat['73']['only_v']['limitations'])
-        self.assertEqual(flat['89'], entries['89'])
-        self.assertEqual(flat['89']['time_modes'], ['auto', 'only-v'])
-        self.assertEqual(flat['89']['only_v']['entry'], 'CML1')
+        for key, entry in value_only.items():
+            with self.subTest(selection=key):
+                self.assertEqual(flat[key], entries[key])
+                self.assertEqual(flat[key]['time_modes'], ['auto', 'only-v'])
+                self.assertEqual(flat[key]['only_v']['entry'], entry)

@@ -4,7 +4,7 @@
 
 ## 功能特性
 
-- 运行 84 个算法选项，覆盖无损压缩和有损近似。
+- 运行 88 个算法选项，覆盖无损压缩和有损近似。
 - 读取 CSV、TXT、NPY 或原始字节；按算法选择单列、多列或带时间戳的输入，并可截取行窗口。
 - 在压缩前检查输入是否符合算法要求，运行后记录压缩大小、编解码耗时和恢复结果。
 - 从已保存的压缩帧独立恢复数据，或批量运行多组配置并将结果导出为 CSV。
@@ -77,6 +77,42 @@
 
 `./bin/basebench list --selection 31` 显示 ZFP 的家族、具名配置和恢复类型。家族属于算法编号，恢复类型由配置决定。例如，ZFP 的可逆模式属于 `lossless`，固定码率模式属于 `lossy`。
 
+**SZ2（#91）与 SZ3（#92）。** 两者接收仅值输入，支持同类型的 `float32`、`float64` 和 8、16、32、64 位有符号或无符号整数。单列按一维数组压缩，多列按行优先顺序作为同一个二维数组压缩。`frame.bin` 保存上游原生载荷；`recover` 使用随附的 `frame.json` 恢复数据。
+
+| `params.mode` | 所需参数 | 含义 |
+| --- | --- | --- |
+| `ABS` | `abs_error_bound`（默认 `0.001`） | 逐点绝对误差上限 |
+| `REL` | `rel_error_bound` | 数组极差乘以给定比率，得到绝对误差上限 |
+| `ABS_AND_REL` / `ABS_OR_REL` | `abs_error_bound`、`rel_error_bound` | 分别取两个绝对误差上限中的较小值或较大值 |
+| `PW_REL`（SZ2 浮点） | `pw_rel_error_bound` | 逐点相对误差上限 |
+| `PSNR` | `psnr` | 峰值信噪比目标，单位为 dB |
+| `L2`（SZ3） | `l2_error_bound` | 误差向量的 L2 范数目标 |
+
+上游根据 PSNR 和 L2 目标估算逐点容限。运行结果中的 `sz_quality` 报告实测误差以及是否达到目标。SZ2 的 64 位整数极差及 `uint64` 最大值须能用 `int64` 表示；SZ3 的 64 位整数绝对值须小于 `2^53`。
+
+```bash
+./bin/basebench run --config examples/sz2-f64.json --output runs/sz2
+./bin/basebench run --config examples/sz3-f32.json --output runs/sz3
+```
+
+**MGARD-X（#93）与 MDR-X（#94，MGARD 1.7.0 HP-MDR）。** 两者接收同类型的有限 `float32` 或 `float64` 值。单列作为一维网格，多列按行优先顺序作为二维网格，每个网格轴至少需要 3 个采样点。输入不包含时间轴或坐标轴。两列数据可使用 `delivery.columns` 分列交付。
+
+| 参数 | 默认值 | 用途 |
+| --- | --- | --- |
+| `tol` | `0.001` | 压缩或渐进恢复的目标容差 |
+| `mode` | `abs` | `abs` 使用绝对容差；`rel` 按输入范数换算容差 |
+| `s` | `"inf"` | `"inf"` 对应最大绝对误差；`0.0` 对应 L₂；其他有限值传给上游误差模型 |
+| `dev_type` | `serial` | #93 支持 `serial` 和 `openmp`；OpenMP 默认使用 2 个线程，可通过 `native_threads` 设置 |
+| `lossless` | `huffman` | #94 的位平面组编码支持 `huffman`、`huffman_zstd` 和 `bypass`。较小的组直接保存，`bypass` 对所有组直接保存 |
+
+`mgard_quality` 报告最大绝对误差、RMSE 和 L₂ 误差。`s=0.0` 时，#93 使用归一化网格上的 RMSE 评估目标，#94 使用未归一化的 L₂ 误差。MDR-X 保存全部位平面组，恢复时按目标选择所需的组；MDR-X 的恢复容差是请求目标，`bound_met` 给出实测结果；上游 L₂ 估计在部分输入上会超过请求的误差。报告中的原生 MDR-X 编解码耗时包含容器写入或读取以及恢复请求计算，Python 缓冲区复制单独计时。
+
+```sh
+./bin/basebench run --config examples/mgardx-f64.json --output runs/mgardx
+./bin/basebench run --config examples/mdrx-huffman-zstd-f64.json --output runs/mdrx
+./bin/basebench recover --run runs/mdrx --output runs/mdrx-finer.bin --target-epsilon 0.0001
+```
+
 在套件 JSON 顶层使用 `select`。同一字段中的值取并集，不同字段取交集。例如，下列套件选择 ELF 和 Chimp 家族的无损流式配置：
 
 ```json
@@ -103,7 +139,7 @@
 以 Ubuntu 22.04 x86-64 为例。需要 CMake 3.22 或更新版本、支持 C11、C++17 和 OpenMP 的 GCC/G++（已验证 GCC 11）、GNU Binutils、Make、M4、Python 3.10 或更新版本及系统时区数据。先安装依赖：
 
 ```sh
-sudo apt install build-essential binutils cmake m4 python3 tzdata
+sudo apt install build-essential binutils cmake m4 python3 tzdata zlib1g-dev
 ```
 
 在源码根目录构建和测试：

@@ -147,7 +147,8 @@ class Plan:
 
 
 def describe_selection(selection):
-    from .execute import BYTE_SELECTIONS, CAMEL_SELECTIONS, FPZIP_SELECTIONS, DUAL_TIME_SELECTIONS, NATIVE_MULTICOLUMN
+    from .execute import (BYTE_SELECTIONS, CAMEL_SELECTIONS, DUAL_TIME_SELECTIONS, FPZIP_SELECTIONS,
+                          MGARDX_SELECTIONS, NATIVE_MULTICOLUMN, SZ_FAMILIES, SZ_SELECTIONS)
 
     if selection == '88':
         joint = 'native-pair'
@@ -167,6 +168,13 @@ def describe_selection(selection):
         modes.update(time_modes=['auto', 'only-v'], only_v={
             'entry': 'CML1', 'origin': 'existing-codec-operation',
             'limitations': 'One float64 value column per native call; no timestamps'})
+    elif selection in SZ_SELECTIONS | MGARDX_SELECTIONS:
+        entry = (SZ_FAMILIES[selection].CODECS[selection] if selection in SZ_SELECTIONS else
+                 'MGARD' if selection == '93' else 'MDR1')
+        limits = ('Homogeneous float32 or float64 columns; no timestamps or coordinates' if selection in MGARDX_SELECTIONS else
+                  'Homogeneous floating-point or integer columns; no timestamps or coordinates')
+        modes.update(time_modes=['auto', 'only-v'], only_v={
+            'entry': entry, 'origin': 'existing-codec-operation', 'limitations': limits})
     elif selection in DUAL_TIME_SELECTIONS:
         if selection in ('7', '8', '17'):
             entry = {'7': 'GOV1', '8': 'X2V1', '17': 'TSV1'}[selection]

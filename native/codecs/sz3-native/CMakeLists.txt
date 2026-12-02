@@ -1,0 +1,21 @@
+project(SZ3 VERSION 3.4.0 LANGUAGES C CXX)
+set(SZ3_DATA_VERSION 3.4.0)
+configure_file(upstream/include/SZ3/version.hpp.in include/SZ3/version.hpp)
+add_subdirectory(upstream/zstd)
+
+add_library(basebench_sz3 SHARED sz3_native.cpp)
+set_target_properties(basebench_sz3 PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+target_include_directories(basebench_sz3 PRIVATE upstream/include ${CMAKE_CURRENT_BINARY_DIR}/include upstream/zstd/lib)
+target_compile_definitions(basebench_sz3 PRIVATE SZ3_DEBUG_TIMINGS=0)
+target_link_options(basebench_sz3 PRIVATE -Wl,--exclude-libs,ALL -Wl,--no-undefined)
+target_link_options(basebench_sz3 PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
+set_property(TARGET basebench_sz3 APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/exports.map)
+target_link_libraries(basebench_sz3 PRIVATE sz3_zstd)
+
+# Compile each type separately to limit memory use during template instantiation.
+set(types float double uint8_t int8_t uint16_t int16_t uint32_t int32_t uint64_t int64_t)
+foreach(type IN LISTS types)
+    configure_file(sz3_type.cpp.in ${type}.cpp @ONLY)
+    target_sources(basebench_sz3 PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/${type}.cpp)
+endforeach()
+target_include_directories(basebench_sz3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

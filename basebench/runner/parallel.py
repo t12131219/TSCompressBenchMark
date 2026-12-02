@@ -16,7 +16,7 @@ def thread_parameter(selection):
         return 'threads'
     if selection == '40':
         return 'workers'
-    if selection in {'31', '42', '44', '45', '46', '47'}:
+    if selection in {'31', '42', '44', '45', '46', '47', '93'}:
         return 'native_threads'
     return None
 

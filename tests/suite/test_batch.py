@@ -45,7 +45,7 @@ class BatchTests(unittest.TestCase):
             (('--processing-input', 'stream', '--first-output', 'block', '--type', 'lossless'),
              {'1', '2', '3', '4', '6', '35'}),
             (('--type', 'lossy', '--type-subgroup', 'bounded-error', '--error-bound-at-most', '0.000001',
-              '--error-bound-at-most', '0.1'), {'31'}),
+              '--error-bound-at-most', '0.1'), {'31', '91', '92', '93'}),
             (('--type', 'lossy', '--control', 'acf', '--metric', 'acf'), {'44', '45', '46', '47'}),
         ]:
             with self.subTest(options=options):
@@ -130,11 +130,11 @@ class BatchTests(unittest.TestCase):
     def test_all_counts_and_environment_incompatibility(self):
         ids = set(catalog.registry(ROOT))
         plan = self.preview('--all')
-        self.assertEqual(plan['configuration_count'], 83)
+        self.assertEqual(plan['configuration_count'], 88)
         self.assertEqual({case['selection'] for case in plan['cases']}, ids)
         result = self.cli('--all', '--data', 'missing.csv', '--output', self.work / 'all', '--progress', 'off')
         self.assertEqual({case['selection'] for case in result['cases']}, ids)
-        self.assertEqual((result['candidate_count'], result['success_count'], result['incompatible_count'], result['failure_count']), (83, 0, 83, 0))
+        self.assertEqual((result['candidate_count'], result['success_count'], result['incompatible_count'], result['failure_count']), (88, 0, 88, 0))
         (self.work / 'value.csv').write_text('value\n1.25\n')
         manifest = self.manifest({'name': 'float', 'path': 'value.csv', 'format': 'csv', 'dtype': 'float32'})
         row = self.preview('--selection', 1, '--data-manifest', manifest,

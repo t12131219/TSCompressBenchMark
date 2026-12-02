@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 from .inputs.typed_input import WIDTH
-from .runner import delivery, parallel, tba, word, zfp
+from .runner import delivery, mgardx, parallel, sz, tba, word, zfp
 from .runner.execute import _input_for, _inspect, _time_delivery, load_config, load_window
 
 
@@ -14,8 +14,9 @@ LOSSLESS = set(map(str, (*range(1, 12), 14, 15, *range(16, 22), 85, 86, 88)))
 LOSSY = set(map(str, (12, 13, *range(41, 79), *range(80, 85), 89)))
 TYPES = {'lossless': {'bit-exact', 'byte-exact'}, 'lossy': {'bounded-error', 'observed-error'},
          'unknown': set()}
-METRICS = {'pointwise-absolute', 'rmse', 'acf'}
-CONTROLS = {'absolute-tolerance', 'rate', 'precision', 'coefficient-budget', 'segment-budget', 'acf'}
+METRICS = {'pointwise-absolute', 'rmse', 'acf', 'pointwise-relative', 'psnr', 'l2'}
+CONTROLS = {'absolute-tolerance', 'rate', 'precision', 'coefficient-budget', 'segment-budget', 'acf',
+            'relative-tolerance', 'pointwise-relative-tolerance', 'psnr', 'l2'}
 
 
 def registry(root):
@@ -113,6 +114,24 @@ def quality(row, doc, prepared):
                 group, subgroup = 'lossy', 'bounded-error'
                 control = ['absolute-tolerance']
                 bound = math.ldexp(1., math.frexp(info['parameter'])[1] - 1)
+    elif selection in mgardx.CODECS:
+        info = mgardx.options(selection, params, prepared.dtypes[0], prepared.values, *prepared.shape)
+        group, subgroup = 'lossy', 'observed-error'
+        control = ['absolute-tolerance' if info['mode'] == 'abs' else 'relative-tolerance']
+        if selection == '93' and info['s'] == 'inf':
+            subgroup, bound = 'bounded-error', info['target']
+        elif info['s'] == 0 and selection == '94':
+            metric = ['l2']
+    elif selection in {'91', '92'}:
+        info = sz.options(row['algorithm'], params, prepared.dtypes[0], prepared.values)
+        mode = info['mode']
+        bound = info.get('absolute_bound')
+        group, subgroup = 'lossy', 'bounded-error' if bound is not None or mode == 'PW_REL' else 'observed-error'
+        control = {'ABS': ['absolute-tolerance'], 'REL': ['relative-tolerance'],
+                   'ABS_AND_REL': ['absolute-tolerance', 'relative-tolerance'],
+                   'ABS_OR_REL': ['absolute-tolerance', 'relative-tolerance'],
+                   'PW_REL': ['pointwise-relative-tolerance'], 'PSNR': ['psnr'], 'L2': ['l2']}[mode]
+        metric = {'PW_REL': ['pointwise-relative'], 'PSNR': ['psnr'], 'L2': ['l2']}.get(mode, [])
     elif selection == '79':
         info = word.options(selection, params, prepared.dtypes[0], prepared.values, *prepared.shape)
         group, subgroup = ('lossless', 'bit-exact') if info['lossless'] else ('lossy', 'observed-error')
@@ -150,7 +169,7 @@ def quality(row, doc, prepared):
 
 
 def delivery_quality(root, row, doc, window):
-    if row['id'] not in {'31', '79', '87'}:
+    if row['id'] not in {'31', '79', '87', '91', '92', '93', '94'}:
         return quality(row, doc, window)
     plan = delivery.plan(root, doc, window, lambda _, child, part, ns: _inspect(child, part, ns))
     if plan is None:
