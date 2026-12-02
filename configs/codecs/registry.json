@@ -1,15 +1,24 @@
 {
   "schema": "basebench-codec-registry-v1",
-  "selection_count": 82,
-  "project_count": 29,
+  "selection_count": 84,
+  "project_count": 31,
   "selections": [
     {
       "id": "1",
-      "family": {"group": "predictive", "subgroup": "elf"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "elf"
+      },
       "family_diff": "可逆地擦除浮点数的部分尾数位后做 XOR，并为需要恢复的值单独记录擦除参数。",
       "domain": "time-series",
-      "mechanism": ["xor", "bit-erasure"],
-      "variants": {"elf-lifecycle": "examples/elf-lifecycle.json", "elf-transport-f64": "examples/elf-transport-f64.json"},
+      "mechanism": [
+        "xor",
+        "bit-erasure"
+      ],
+      "variants": {
+        "elf-lifecycle": "examples/elf-lifecycle.json",
+        "elf-transport-f64": "examples/elf-transport-f64.json"
+      },
       "algorithm": "ELF",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -27,7 +36,10 @@
         "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
         "npy_values": "finite values and signed infinities; NaN is outside the supported lossless domain",
         "lifecycle": {
-          "dtype": ["float32", "float64"],
+          "dtype": [
+            "float32",
+            "float64"
+          ],
           "first_output": "block end",
           "encode": "one value at a time followed by finish",
           "decode": "one value at a time, drain through the end marker",
@@ -41,7 +53,10 @@
           ],
           "columns": 1,
           "time_axis": "none",
-          "block_values_max": {"float32": 10000, "float64": 10000},
+          "block_values_max": {
+            "float32": 10000,
+            "float64": 10000
+          },
           "first_output": "block end"
         },
         "transport": {
@@ -60,11 +75,20 @@
     },
     {
       "id": "2",
-      "family": {"group": "predictive", "subgroup": "elf"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "elf"
+      },
       "family_diff": "在 ELF 的可逆擦除和 XOR 编码上复用上一次记录的擦除参数，减少重复参数的编码开销。",
       "domain": "time-series",
-      "mechanism": ["xor", "bit-erasure"],
-      "variants": {"elf-plus-lifecycle": "examples/elf-plus-lifecycle.json", "elf-plus-transport-f64": "examples/elf-plus-transport-f64.json"},
+      "mechanism": [
+        "xor",
+        "bit-erasure"
+      ],
+      "variants": {
+        "elf-plus-lifecycle": "examples/elf-plus-lifecycle.json",
+        "elf-plus-transport-f64": "examples/elf-plus-transport-f64.json"
+      },
       "algorithm": "Elf+",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -82,7 +106,10 @@
         "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
         "npy_values": "finite values and signed infinities; NaN is outside the supported lossless domain",
         "lifecycle": {
-          "dtype": ["float32", "float64"],
+          "dtype": [
+            "float32",
+            "float64"
+          ],
           "first_output": "block end",
           "encode": "one value at a time followed by finish",
           "decode": "one value at a time, drain through the end marker",
@@ -96,7 +123,10 @@
           ],
           "columns": 1,
           "time_axis": "none",
-          "block_values_max": {"float32": 10000, "float64": 10000},
+          "block_values_max": {
+            "float32": 10000,
+            "float64": 10000
+          },
           "first_output": "block end"
         },
         "transport": {
@@ -115,11 +145,19 @@
     },
     {
       "id": "3",
-      "family": {"group": "predictive", "subgroup": "elf"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "elf"
+      },
       "family_diff": "对每个独立块建立擦除参数的 Huffman 码表并优化 XOR 零位分组，逐值输入时在块结束后输出。",
       "domain": "time-series",
-      "mechanism": ["xor", "bit-erasure"],
-      "variants": {"elf-star-lifecycle": "examples/elf-star-lifecycle.json"},
+      "mechanism": [
+        "xor",
+        "bit-erasure"
+      ],
+      "variants": {
+        "elf-star-lifecycle": "examples/elf-star-lifecycle.json"
+      },
       "algorithm": "Elf*",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -135,7 +173,10 @@
         "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
         "npy_values": "finite values and signed infinities; NaN is outside the supported lossless domain",
         "lifecycle": {
-          "dtype": ["float32", "float64"],
+          "dtype": [
+            "float32",
+            "float64"
+          ],
           "first_output": "block end",
           "encode": "one value at a time followed by finish",
           "decode": "one value at a time, drain through the end marker",
@@ -149,7 +190,10 @@
           ],
           "columns": 1,
           "time_axis": "none",
-          "block_values_max": {"float32": 1001, "float64": 10000},
+          "block_values_max": {
+            "float32": 1001,
+            "float64": 10000
+          },
           "first_output": "block end"
         }
       },
@@ -157,11 +201,20 @@
     },
     {
       "id": "4",
-      "family": {"group": "predictive", "subgroup": "elf"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "elf"
+      },
       "family_diff": "将学得的擦除参数码表和 XOR 零位分组保留到后续块，并支持 float64 逐值输出压缩片段。",
       "domain": "time-series",
-      "mechanism": ["xor", "bit-erasure"],
-      "variants": {"self-star-lifecycle": "examples/self-star-lifecycle.json", "selfstar-transport-f64": "examples/selfstar-transport-f64.json"},
+      "mechanism": [
+        "xor",
+        "bit-erasure"
+      ],
+      "variants": {
+        "self-star-lifecycle": "examples/self-star-lifecycle.json",
+        "selfstar-transport-f64": "examples/selfstar-transport-f64.json"
+      },
       "algorithm": "SElf*",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -179,7 +232,10 @@
         "revision": "457ceb0033e98d516fef42e39d17c9d4b8abbfdb",
         "npy_values": "finite values and signed infinities; the first float64 block also preserves 0xfff8000000000000",
         "lifecycle": {
-          "dtype": ["float32", "float64"],
+          "dtype": [
+            "float32",
+            "float64"
+          ],
           "first_output": "block end",
           "encode": "one value at a time followed by finish",
           "decode": "one value at a time, drain through the end marker",
@@ -193,7 +249,10 @@
           ],
           "columns": 1,
           "time_axis": "none",
-          "block_values_max": {"float32": 10000, "float64": 10000},
+          "block_values_max": {
+            "float32": 10000,
+            "float64": 10000
+          },
           "first_output": "block end"
         },
         "transport": {
@@ -213,10 +272,15 @@
     },
     {
       "id": "5",
-      "family": {"group": "predictive", "subgroup": "chimp"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "chimp"
+      },
       "family_diff": "以前一个值作为 XOR 参考，按有效位范围编码差异。",
       "domain": "time-series",
-      "mechanism": ["xor"],
+      "mechanism": [
+        "xor"
+      ],
       "algorithm": "Chimp",
       "project": "chimp-native-v2",
       "native_target": "basebench_chimp",
@@ -241,9 +305,17 @@
         "reserved_value": "canonical positive NaN (0x7fc00000 for float32 or 0x7ff8000000000000 for float64) is the end-of-stream sentinel",
         "window": 1,
         "batch": "same-width values in independent blocks",
-        "block_values": {"default": 512, "minimum": 1, "author_benchmark": 1000},
+        "block_values": {
+          "default": 512,
+          "minimum": 1,
+          "author_benchmark": 1000
+        },
         "empty_input": "one native block with the end marker",
-        "entry": ["Chimp/Chimp32.addValue and close", "ChimpDecompressor.readValue", "ChimpDecompressor32.readPair"],
+        "entry": [
+          "Chimp/Chimp32.addValue and close",
+          "ChimpDecompressor.readValue",
+          "ChimpDecompressor32.readPair"
+        ],
         "lifecycle": "append and read one value at a time; close emits a complete block with an end marker",
         "first_output": "block end"
       },
@@ -253,11 +325,18 @@
     },
     {
       "id": "6",
-      "family": {"group": "predictive", "subgroup": "chimp"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "chimp"
+      },
       "family_diff": "从历史窗口选择 XOR 参考值，允许引用前一个值之外的历史值。",
       "domain": "time-series",
-      "mechanism": ["xor"],
-      "variants": {"chimpn-lifecycle": "examples/chimpn-lifecycle.json"},
+      "mechanism": [
+        "xor"
+      ],
+      "variants": {
+        "chimpn-lifecycle": "examples/chimpn-lifecycle.json"
+      },
       "algorithm": "ChimpN",
       "project": "chimp-native-v2",
       "native_target": "basebench_chimp",
@@ -282,9 +361,16 @@
         "reserved_value": "canonical positive NaN (0x7fc00000 for float32 or 0x7ff8000000000000 for float64) is the end-of-stream sentinel",
         "window": "power of two in 1..4096",
         "batch": "same-width values in independent blocks",
-        "block_values": {"default": 512, "minimum": 1, "author_benchmark": 1000},
+        "block_values": {
+          "default": 512,
+          "minimum": 1,
+          "author_benchmark": 1000
+        },
         "empty_input": "one native block with the end marker",
-        "entry": ["ChimpN/ChimpN32.addValue and close", "ChimpNDecompressor/ChimpNDecompressor32.readValue"],
+        "entry": [
+          "ChimpN/ChimpN32.addValue and close",
+          "ChimpNDecompressor/ChimpNDecompressor32.readValue"
+        ],
         "lifecycle": "append and read one value at a time; close emits a complete block with an end marker",
         "first_output": "block end"
       },
@@ -294,10 +380,16 @@
     },
     {
       "id": "7",
-      "family": {"group": "predictive", "subgroup": "gorilla"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "gorilla"
+      },
       "family_diff": "使用 Prometheus XORChunk 联合编码毫秒时间戳和 float64 数值，支持时间定位及追加。",
       "domain": "time-series",
-      "mechanism": ["xor", "timestamp-delta"],
+      "mechanism": [
+        "xor",
+        "timestamp-delta"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -350,10 +442,16 @@
     },
     {
       "id": "8",
-      "family": {"group": "predictive", "subgroup": "gorilla"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "gorilla"
+      },
       "family_diff": "使用 Prometheus XOR2Chunk 联合编码毫秒时间戳和 float64 数值，并可在同一块内保存独立的起始时间轴。",
       "domain": "time-series",
-      "mechanism": ["xor", "timestamp-delta"],
+      "mechanism": [
+        "xor",
+        "timestamp-delta"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -407,10 +505,16 @@
     },
     {
       "id": "9",
-      "family": {"group": "numeric-coding", "subgroup": "alp"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "alp"
+      },
       "family_diff": "自动在 ALP 十进制缩放和 ALP-RD 路径之间选择浮点向量表示。",
       "domain": "numeric",
-      "mechanism": ["numeric-conversion", "bit-pack"],
+      "mechanism": [
+        "numeric-conversion",
+        "bit-pack"
+      ],
       "algorithm": "ALP（Auto）",
       "project": "alp-native",
       "native_target": "alp_native",
@@ -451,10 +555,16 @@
     },
     {
       "id": "10",
-      "family": {"group": "numeric-coding", "subgroup": "alp"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "alp"
+      },
       "family_diff": "固定使用 ALP-RD 对浮点位模式分段并打包，不进行 ALP 十进制缩放选择。",
       "domain": "numeric",
-      "mechanism": ["numeric-conversion", "bit-pack"],
+      "mechanism": [
+        "numeric-conversion",
+        "bit-pack"
+      ],
       "algorithm": "ALP-RD",
       "project": "alp-native",
       "native_target": "alp_native",
@@ -495,10 +605,16 @@
     },
     {
       "id": "11",
-      "family": {"group": "numeric-coding", "subgroup": "pcodec"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "pcodec"
+      },
       "family_diff": "依据数值分布建模并进行熵编码，可通过不同入口比较独立压缩、字典和卷积预测等配置。",
       "domain": "numeric",
-      "mechanism": ["numeric-model", "entropy"],
+      "mechanism": [
+        "numeric-model",
+        "entropy"
+      ],
       "algorithm": "pcodec / pco",
       "project": "pcodec-native",
       "native_target": "pcodec_native",
@@ -527,8 +643,18 @@
         "timestamp": "not accepted",
         "mode_policy": "C11 native auto",
         "source_entry": "pco::standalone::simple_compress, simple_compress_into and wrapped::FileCompressor",
-        "compression_level": {"minimum": 0, "maximum": 12, "default": 8},
-        "enable_8_bit": {"default": false, "required_for": ["int8", "uint8"]},
+        "compression_level": {
+          "minimum": 0,
+          "maximum": 12,
+          "default": 8
+        },
+        "enable_8_bit": {
+          "default": false,
+          "required_for": [
+            "int8",
+            "uint8"
+          ]
+        },
         "routes": [
           "standalone",
           "dict",
@@ -536,15 +662,31 @@
           "wrapped"
         ],
         "modes": {
-          "auto": {}, "classic": {}, "dict": {},
-          "int_mult": {"parameter": "int_base"},
-          "float_mult": {"parameter": "float_base"},
-          "float_quant": {"parameter": "quant_bits"}
+          "auto": {},
+          "classic": {},
+          "dict": {},
+          "int_mult": {
+            "parameter": "int_base"
+          },
+          "float_mult": {
+            "parameter": "float_base"
+          },
+          "float_quant": {
+            "parameter": "quant_bits"
+          }
         },
         "delta_strategies": {
-          "auto": {}, "none": {}, "lookback": {},
-          "consecutive": {"parameter": "delta_order", "minimum": 0, "maximum": 7},
-          "conv1": {"parameter": "conv1_order"}
+          "auto": {},
+          "none": {},
+          "lookback": {},
+          "consecutive": {
+            "parameter": "delta_order",
+            "minimum": 0,
+            "maximum": 7
+          },
+          "conv1": {
+            "parameter": "conv1_order"
+          }
         },
         "conv1_order": {
           "conv1_default": 6,
@@ -553,14 +695,27 @@
           "max_value_bits": 32,
           "example": "examples/pcodec-conv1-f32.json"
         },
-        "uniform_type": {"default": false, "formats": ["standalone", "dict", "conv1"]},
+        "uniform_type": {
+          "default": false,
+          "formats": [
+            "standalone",
+            "dict",
+            "conv1"
+          ]
+        },
         "paging": {
           "equal_pages_up_to": "page_rows",
           "exact_page_lengths": "page_counts",
           "default_page_rows": 262144,
           "max_page_rows": 16777216,
-          "standalone_formats": {"one_chunk_per_page": true, "allow_empty": true},
-          "wrapped": {"max_chunk_rows": 16777216, "allow_empty": false},
+          "standalone_formats": {
+            "one_chunk_per_page": true,
+            "allow_empty": true
+          },
+          "wrapped": {
+            "max_chunk_rows": 16777216,
+            "allow_empty": false
+          },
           "example": "examples/pcodec-wrapped-multipage-f32.json"
         }
       },
@@ -568,11 +723,19 @@
     },
     {
       "id": "12",
-      "family": {"group": "numeric-coding", "subgroup": "serf"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "serf"
+      },
       "family_diff": "对量化后的值应用 XOR 编码，并在块之间保留编解码状态。",
       "domain": "time-series",
-      "mechanism": ["quantization", "xor"],
-      "variants": {"serf-xor-append-f64": "examples/serf-xor-append-f64.json"},
+      "mechanism": [
+        "quantization",
+        "xor"
+      ],
+      "variants": {
+        "serf-xor-append-f64": "examples/serf-xor-append-f64.json"
+      },
       "algorithm": "Serf-XOR",
       "project": "serf-xor-fixed",
       "native_target": "serf_xor_fixed",
@@ -586,7 +749,10 @@
       "source_contract": {
         "source_entry": "SerfXORCompressor and SerfXORCompressor32: AddValue, Close, compressed_bytes_last_block; matching Decompress",
         "state": "retain compressor and decompressor state across blocks",
-        "block_values": [1, 65535],
+        "block_values": [
+          1,
+          65535
+        ],
         "types": [
           "float32",
           "float64"
@@ -600,11 +766,18 @@
     },
     {
       "id": "13",
-      "family": {"group": "numeric-coding", "subgroup": "serf"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "serf"
+      },
       "family_diff": "使用 Serf-Qt 量化编码，每个块独立初始化，无需沿用上一块的状态。",
       "domain": "time-series",
-      "mechanism": ["quantization"],
-      "variants": {"serf-qt-append-f32": "examples/serf-qt-append-f32.json"},
+      "mechanism": [
+        "quantization"
+      ],
+      "variants": {
+        "serf-qt-append-f32": "examples/serf-qt-append-f32.json"
+      },
       "algorithm": "Serf-Qt",
       "project": "serf-qt-fixed",
       "native_target": "serf_qt_fixed",
@@ -618,7 +791,10 @@
       "source_contract": {
         "source_entry": "SerfQtCompressor and SerfQtCompressor32: AddValue, Close, compressed_bytes; matching Decompress",
         "state": "initialize each block independently",
-        "block_values": [1, 65535],
+        "block_values": [
+          1,
+          65535
+        ],
         "types": [
           "float32",
           "float64"
@@ -632,10 +808,16 @@
     },
     {
       "id": "14",
-      "family": {"group": "piecewise", "subgroup": "neats"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "neats"
+      },
       "family_diff": "以分段非线性模型预测整数值，保存精确残差并支持单点和范围访问。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "residual"],
+      "mechanism": [
+        "piecewise-model",
+        "residual"
+      ],
       "algorithm": "NeaTS",
       "project": "neats-native",
       "native_target": "nts_port",
@@ -696,10 +878,16 @@
     },
     {
       "id": "15",
-      "family": {"group": "piecewise", "subgroup": "leats"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "leats"
+      },
       "family_diff": "以分段线性模型预测整数值，保存精确残差并支持单点访问。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "residual"],
+      "mechanism": [
+        "piecewise-model",
+        "residual"
+      ],
       "algorithm": "LeaTS",
       "project": "neats-native",
       "native_target": "nts_port",
@@ -757,10 +945,16 @@
     },
     {
       "id": "16",
-      "family": {"group": "predictive", "subgroup": "fpc"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "fpc"
+      },
       "family_diff": "使用两个预测器估计 float64 位模式，编码所选预测结果与实际值的 XOR 差异。",
       "domain": "time-series",
-      "mechanism": ["prediction", "xor"],
+      "mechanism": [
+        "prediction",
+        "xor"
+      ],
       "algorithm": "FPC (Burtscher 1.1)",
       "project": "fpc-burtscher",
       "native_target": "fpc_adapter",
@@ -773,7 +967,10 @@
       "source_contract": {
         "repository": "fpc-burtscher",
         "revision": "FPC 1.1",
-        "entry": ["fpc.c:Compress", "fpc.c:Decompress"],
+        "entry": [
+          "fpc.c:Compress",
+          "fpc.c:Decompress"
+        ],
         "native_payload": "FPC 1.1 FILE stream",
         "frame": "FPC1",
         "types": [
@@ -787,10 +984,16 @@
     },
     {
       "id": "17",
-      "family": {"group": "predictive", "subgroup": "tsxor"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "tsxor"
+      },
       "family_diff": "用历史窗口中的参考值做 XOR，可通过在线入口逐行追加带时间戳的数据。",
       "domain": "time-series",
-      "mechanism": ["xor", "history-reference"],
+      "mechanism": [
+        "xor",
+        "history-reference"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -826,12 +1029,19 @@
       "source_contract": {
         "repository": "TSXor",
         "revision": "bdb19021751cbfa314376afeb948b317f469424a",
-        "entry": ["CompressorTSXor::addValue", "CompressorTSXor::close", "DecompressorTSXor::hasNext"],
+        "entry": [
+          "CompressorTSXor::addValue",
+          "CompressorTSXor::close",
+          "DecompressorTSXor::hasNext"
+        ],
         "types": [
           "float64"
         ],
         "values": "row-major contiguous binary64 matrix",
-        "columns": [1, 2147483647],
+        "columns": [
+          1,
+          2147483647
+        ],
         "npy_values": "all binary64 bit patterns, including NaN payloads and infinities",
         "single/multivariate": "supported",
         "timestamp": "required nonzero Unix seconds, converted exactly from window timestamps in Unix milliseconds",
@@ -849,10 +1059,16 @@
     },
     {
       "id": "18",
-      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "sprintz"
+      },
       "family_diff": "用 Delta 预测生成残差，再做位打包和游程编码，并提供查询操作。",
       "domain": "time-series",
-      "mechanism": ["prediction", "bit-pack"],
+      "mechanism": [
+        "prediction",
+        "bit-pack"
+      ],
       "algorithm": "Sprintz-Delta",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -918,10 +1134,16 @@
     },
     {
       "id": "19",
-      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "sprintz"
+      },
       "family_diff": "用 FIRE 自适应预测生成残差，再做位打包和游程编码，并提供查询操作。",
       "domain": "time-series",
-      "mechanism": ["prediction", "bit-pack"],
+      "mechanism": [
+        "prediction",
+        "bit-pack"
+      ],
       "algorithm": "Sprintz-FIRE",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -987,10 +1209,17 @@
     },
     {
       "id": "20",
-      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "sprintz"
+      },
       "family_diff": "对 Delta 预测产生的 Sprintz 游程编码载荷再应用 Huff0 编码。",
       "domain": "time-series",
-      "mechanism": ["prediction", "bit-pack", "huffman"],
+      "mechanism": [
+        "prediction",
+        "bit-pack",
+        "huffman"
+      ],
       "algorithm": "Sprintz-Delta-Huffman",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -1040,10 +1269,17 @@
     },
     {
       "id": "21",
-      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "sprintz"
+      },
       "family_diff": "对 FIRE 预测产生的 Sprintz 游程编码载荷再应用 Huff0 编码。",
       "domain": "time-series",
-      "mechanism": ["prediction", "bit-pack", "huffman"],
+      "mechanism": [
+        "prediction",
+        "bit-pack",
+        "huffman"
+      ],
       "algorithm": "Sprintz-FIRE-Huffman",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -1093,10 +1329,16 @@
     },
     {
       "id": "28",
-      "family": {"group": "byte-general", "subgroup": "fse"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "fse"
+      },
       "family_diff": "使用有限状态熵编码，提供编码表训练及独立的 16 位符号操作。",
       "domain": "bytes",
-      "mechanism": ["entropy", "finite-state"],
+      "mechanism": [
+        "entropy",
+        "finite-state"
+      ],
       "algorithm": "FSE",
       "project": "FiniteStateEntropy",
       "native_target": "entropy_reference",
@@ -1138,7 +1380,10 @@
             255
           ],
           "max_symbol_zero": "native alphabet maximum (255)",
-          "table_log": [0, 12],
+          "table_log": [
+            0,
+            12
+          ],
           "operation": [
             "block",
             "table",
@@ -1148,9 +1393,15 @@
         "symbols16": {
           "dtype": "uint16",
           "layout": "one contiguous value column",
-          "max_symbol": [0, 286],
+          "max_symbol": [
+            0,
+            286
+          ],
           "max_symbol_zero": "native alphabet maximum (286)",
-          "table_log": [0, 13],
+          "table_log": [
+            0,
+            13
+          ],
           "native_adapter": "FSE_compressU16 and FSE_decompressU16"
         },
         "shared_table": {
@@ -1166,10 +1417,16 @@
     },
     {
       "id": "29",
-      "family": {"group": "byte-general", "subgroup": "huffman"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "huffman"
+      },
       "family_diff": "使用 Huff0 对字节符号进行 Huffman 编码，提供单流、四流及编码表训练操作。",
       "domain": "bytes",
-      "mechanism": ["entropy", "huffman"],
+      "mechanism": [
+        "entropy",
+        "huffman"
+      ],
       "algorithm": "Huff0 / Huff (HUF)",
       "project": "FiniteStateEntropy",
       "native_target": "entropy_reference",
@@ -1210,7 +1467,10 @@
             255
           ],
           "max_symbol_zero": "native alphabet maximum (255)",
-          "table_log": [0, 12],
+          "table_log": [
+            0,
+            12
+          ],
           "huffman_streams": [
             1,
             4
@@ -1234,10 +1494,16 @@
     },
     {
       "id": "30",
-      "family": {"group": "byte-general", "subgroup": "huffman"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "huffman"
+      },
       "family_diff": "使用 ZLIBH 对独立块进行 Huffman 编解码。",
       "domain": "bytes",
-      "mechanism": ["entropy", "huffman"],
+      "mechanism": [
+        "entropy",
+        "huffman"
+      ],
       "algorithm": "ZLIBH",
       "project": "FiniteStateEntropy",
       "native_target": "entropy_reference",
@@ -1273,11 +1539,22 @@
     },
     {
       "id": "31",
-      "family": {"group": "transform", "subgroup": "zfp"},
+      "family": {
+        "group": "transform",
+        "subgroup": "zfp"
+      },
       "family_diff": "对数值数组进行块变换和位平面编码，可在可逆、固定码率、固定精度及绝对误差容限等模式之间选择。",
       "domain": "numeric",
-      "mechanism": ["block-transform", "bit-plane"],
-      "variants": {"zfp-rate-f32": "examples/zfp-rate-f32.json", "zfp-accuracy-f64": "examples/zfp-accuracy-f64.json", "zfp-expert-f64": "examples/zfp-expert-f64.json", "zfp-array-f64": "examples/zfp-array-f64.json"},
+      "mechanism": [
+        "block-transform",
+        "bit-plane"
+      ],
+      "variants": {
+        "zfp-rate-f32": "examples/zfp-rate-f32.json",
+        "zfp-accuracy-f64": "examples/zfp-accuracy-f64.json",
+        "zfp-expert-f64": "examples/zfp-expert-f64.json",
+        "zfp-array-f64": "examples/zfp-array-f64.json"
+      },
       "algorithm": "ZFP",
       "project": "zfp-native",
       "native_target": "zfp_native_c",
@@ -1345,11 +1622,18 @@
     },
     {
       "id": "32",
-      "family": {"group": "byte-general", "subgroup": "brotli"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "brotli"
+      },
       "family_diff": "使用 Brotli 的 LZ 匹配编码，可比较分片输入和字典复用。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
-      "variants": {"brotli-fragments": "examples/brotli-fragments.json"},
+      "mechanism": [
+        "lz-match"
+      ],
+      "variants": {
+        "brotli-fragments": "examples/brotli-fragments.json"
+      },
       "algorithm": "Brotli",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1423,11 +1707,19 @@
     },
     {
       "id": "33",
-      "family": {"group": "byte-general", "subgroup": "bzip2"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "bzip2"
+      },
       "family_diff": "先做 Burrows–Wheeler 变换再进行熵编码，提供块和流式操作。",
       "domain": "bytes",
-      "mechanism": ["bwt", "entropy"],
-      "variants": {"bzip2-stream": "examples/bzip2-stream.json"},
+      "mechanism": [
+        "bwt",
+        "entropy"
+      ],
+      "variants": {
+        "bzip2-stream": "examples/bzip2-stream.json"
+      },
       "algorithm": "Bzip2",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1481,10 +1773,15 @@
     },
     {
       "id": "34",
-      "family": {"group": "byte-general", "subgroup": "deflate"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "deflate"
+      },
       "family_diff": "通过 libdeflate 对独立块应用 LZ77 匹配和 Huffman 编码，可选 zlib 或 gzip 封装。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
+      "mechanism": [
+        "lz-match"
+      ],
       "algorithm": "DEFLATE（libdeflate）",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1532,11 +1829,18 @@
     },
     {
       "id": "35",
-      "family": {"group": "byte-general", "subgroup": "lz4"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "lz4"
+      },
       "family_diff": "提供快速块、高压缩块和帧操作，并可在连续块之间沿用匹配历史。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
-      "variants": {"lz4-continuation": "examples/lz4-continuation.json"},
+      "mechanism": [
+        "lz-match"
+      ],
+      "variants": {
+        "lz4-continuation": "examples/lz4-continuation.json"
+      },
       "algorithm": "LZ4",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1606,7 +1910,10 @@
         ],
         "dictionary_block": {
           "input": "contiguous byte window and a raw dictionary file or a prefix of the window",
-          "variants": ["fast", "hc"],
+          "variants": [
+            "fast",
+            "hc"
+          ],
           "prepare": "load the same dictionary for every independent block; use its last 65536 bytes",
           "encode": "LZ4_compress_fast_continue or LZ4_compress_HC_continue",
           "decode": "LZ4_decompress_safe_usingDict",
@@ -1617,7 +1924,10 @@
           "prepare": "LZ4F_createCDict uses at most the last 65536 bytes of the dictionary",
           "encode": "LZ4F_compressBegin_usingCDict, LZ4F_compressUpdate, LZ4F_compressEnd",
           "decode": "LZ4F_decompress_usingDict",
-          "block_modes": ["linked", "independent"],
+          "block_modes": [
+            "linked",
+            "independent"
+          ],
           "native_payload": "LZ4 frame; all independent blocks can use the shared dictionary",
           "delivery": "raw dictionary bytes followed by the LZ4 frame; frame metadata stores the dictionary size"
         },
@@ -1636,10 +1946,15 @@
     },
     {
       "id": "36",
-      "family": {"group": "byte-general", "subgroup": "lzsse"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "lzsse"
+      },
       "family_diff": "使用 LZSSE2 对独立块做最优解析，最短匹配长度为 3 字节。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
+      "mechanism": [
+        "lz-match"
+      ],
       "algorithm": "LZSSE2",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1680,10 +1995,15 @@
     },
     {
       "id": "37",
-      "family": {"group": "byte-general", "subgroup": "lzsse"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "lzsse"
+      },
       "family_diff": "使用 LZSSE8 对独立块做 LZ 匹配，最短匹配长度为 4 字节，并提供快速块操作。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
+      "mechanism": [
+        "lz-match"
+      ],
       "algorithm": "LZSSE8",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1728,10 +2048,15 @@
     },
     {
       "id": "38",
-      "family": {"group": "byte-general", "subgroup": "snappy"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "snappy"
+      },
       "family_diff": "使用 Snappy 对独立块进行 LZ 匹配，可比较不同级别的块编码。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
+      "mechanism": [
+        "lz-match"
+      ],
       "algorithm": "Snappy",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1778,11 +2103,18 @@
     },
     {
       "id": "39",
-      "family": {"group": "byte-general", "subgroup": "lzma2"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "lzma2"
+      },
       "family_diff": "使用 XZ 封装 LZMA2，可在压缩前串联过滤器，并支持多线程流式编码。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
-      "variants": {"xz-delta": "examples/xz-delta.json"},
+      "mechanism": [
+        "lz-match"
+      ],
+      "variants": {
+        "xz-delta": "examples/xz-delta.json"
+      },
       "algorithm": "XZ / LZMA2",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1863,11 +2195,19 @@
     },
     {
       "id": "40",
-      "family": {"group": "byte-general", "subgroup": "zstd"},
+      "family": {
+        "group": "byte-general",
+        "subgroup": "zstd"
+      },
       "family_diff": "使用 Zstandard 进行 LZ 匹配和熵编码，支持字典训练、字典复用和流式操作。",
       "domain": "bytes",
-      "mechanism": ["lz-match"],
-      "variants": {"zstd-stream-dictionary": "examples/zstd-stream-dictionary.json", "zstd-bytes": "examples/zstd-bytes.json"},
+      "mechanism": [
+        "lz-match"
+      ],
+      "variants": {
+        "zstd-stream-dictionary": "examples/zstd-stream-dictionary.json",
+        "zstd-bytes": "examples/zstd-bytes.json"
+      },
       "algorithm": "Zstandard",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1927,7 +2267,11 @@
         },
         "dictionary": {
           "native_input": "raw shared dictionary or supplied native model",
-          "content_types": {"0": "auto", "1": "raw content", "2": "full Zstandard dictionary"},
+          "content_types": {
+            "0": "auto",
+            "1": "raw content",
+            "2": "full Zstandard dictionary"
+          },
           "reference_prefix": "attach bytes via the native single-frame prefix API before each frame; raw content by default",
           "delivery": "dictionary bytes followed by native payload",
           "preparation": "separately measured initialization for each direction"
@@ -1949,10 +2293,16 @@
     },
     {
       "id": "41",
-      "family": {"group": "symbol-dictionary", "subgroup": "abba"},
+      "family": {
+        "group": "symbol-dictionary",
+        "subgroup": "abba"
+      },
       "family_diff": "对标准化序列进行分段，再聚类片段的长度和增量以生成符号。",
       "domain": "time-series",
-      "mechanism": ["symbolization", "codebook"],
+      "mechanism": [
+        "symbolization",
+        "codebook"
+      ],
       "algorithm": "ABBA",
       "project": "abba-family-native",
       "native_target": "abba_c",
@@ -1996,8 +2346,11 @@
             "kmeans",
             "incremental"
           ],
-          "scl": {"0": "cluster increments with Ckmeans", "inf": "cluster lengths with Ckmeans",
-                  "positive_finite": "cluster scaled lengths and increments with k-means++ and Elkan iteration"},
+          "scl": {
+            "0": "cluster increments with Ckmeans",
+            "inf": "cluster lengths with Ckmeans",
+            "positive_finite": "cluster scaled lengths and increments with k-means++ and Elkan iteration"
+          },
           "symbol_order": "descending frequency; first occurrence breaks ties",
           "delivery": "ABF1/ABF2 centers and symbols"
         },
@@ -2010,10 +2363,16 @@
     },
     {
       "id": "42",
-      "family": {"group": "symbol-dictionary", "subgroup": "abba"},
+      "family": {
+        "group": "symbol-dictionary",
+        "subgroup": "abba"
+      },
       "family_diff": "在原始数值尺度上分段，以排序和聚合代替 ABBA 的片段聚类方式，并支持分区分段。",
       "domain": "time-series",
-      "mechanism": ["symbolization", "codebook"],
+      "mechanism": [
+        "symbolization",
+        "codebook"
+      ],
       "algorithm": "fABBA",
       "project": "abba-family-native",
       "native_target": "abba_c",
@@ -2066,7 +2425,10 @@
         "partitioned_segmentation": {
           "source_entry": "fABBA.parallel_compress",
           "entry": "af_fabba_encode",
-          "parameters": ["partition", "partition_rate"],
+          "parameters": [
+            "partition",
+            "partition_rate"
+          ],
           "threads": "optional native segmentation workers; serial aggregation and decode",
           "layout": "consecutive partitions share one endpoint; aggregate once after concatenation"
         },
@@ -2079,11 +2441,19 @@
     },
     {
       "id": "43",
-      "family": {"group": "symbol-dictionary", "subgroup": "abba"},
+      "family": {
+        "group": "symbol-dictionary",
+        "subgroup": "abba"
+      },
       "family_diff": "对片段码本的中心进行量化，支持多序列训练和独立的符号字节压缩。",
       "domain": "time-series",
-      "mechanism": ["symbolization", "codebook"],
-      "variants": {"qabba-symbol-zstd": "examples/qabba-symbol-zstd.json"},
+      "mechanism": [
+        "symbolization",
+        "codebook"
+      ],
+      "variants": {
+        "qabba-symbol-zstd": "examples/qabba-symbol-zstd.json"
+      },
       "algorithm": "QABBA",
       "project": "abba-family-native",
       "native_target": "abba_c",
@@ -2168,10 +2538,16 @@
     },
     {
       "id": "44",
-      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "cameo"
+      },
       "family_diff": "在原始数值尺度上按移除候选点引起的自相关变化评分。",
       "domain": "time-series",
-      "mechanism": ["point-selection", "acf"],
+      "mechanism": [
+        "point-selection",
+        "acf"
+      ],
       "algorithm": "CAMEO",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2209,10 +2585,16 @@
     },
     {
       "id": "45",
-      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "cameo"
+      },
       "family_diff": "将完整分组的均值作为评估序列，按移除候选点引起的自相关变化评分。",
       "domain": "time-series",
-      "mechanism": ["point-selection", "acf"],
+      "mechanism": [
+        "point-selection",
+        "acf"
+      ],
       "algorithm": "CAMEO-AGG",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2249,10 +2631,16 @@
     },
     {
       "id": "46",
-      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "cameo"
+      },
       "family_diff": "在原始数值尺度上评估自相关变化，并可并行计算候选点的评分。",
       "domain": "time-series",
-      "mechanism": ["point-selection", "acf"],
+      "mechanism": [
+        "point-selection",
+        "acf"
+      ],
       "algorithm": "CAMEO-FG",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2289,10 +2677,16 @@
     },
     {
       "id": "47",
-      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "cameo"
+      },
       "family_diff": "在完整分组的均值序列上评估自相关变化，并可并行计算候选点的评分。",
       "domain": "time-series",
-      "mechanism": ["point-selection", "acf"],
+      "mechanism": [
+        "point-selection",
+        "acf"
+      ],
       "algorithm": "CAMEO-FG-AGG",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2329,10 +2723,15 @@
     },
     {
       "id": "48",
-      "family": {"group": "point-selection", "subgroup": "vw"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "vw"
+      },
       "family_diff": "以相邻三点形成的三角形面积衡量点的几何重要性。",
       "domain": "time-series",
-      "mechanism": ["point-selection"],
+      "mechanism": [
+        "point-selection"
+      ],
       "algorithm": "VW",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2369,10 +2768,15 @@
     },
     {
       "id": "49",
-      "family": {"group": "point-selection", "subgroup": "pip"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "pip"
+      },
       "family_diff": "以点到相邻保留点连线的垂直距离选择感知重要点。",
       "domain": "time-series",
-      "mechanism": ["point-selection"],
+      "mechanism": [
+        "point-selection"
+      ],
       "algorithm": "PIP",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2409,10 +2813,15 @@
     },
     {
       "id": "50",
-      "family": {"group": "point-selection", "subgroup": "tp"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "tp"
+      },
       "family_diff": "按序列的转折点选点，并增量更新工作序列的自相关量。",
       "domain": "time-series",
-      "mechanism": ["point-selection"],
+      "mechanism": [
+        "point-selection"
+      ],
       "algorithm": "TP",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2449,10 +2858,16 @@
     },
     {
       "id": "51",
-      "family": {"group": "point-selection", "subgroup": "swab"},
+      "family": {
+        "group": "point-selection",
+        "subgroup": "swab"
+      },
       "family_diff": "以线性拟合残差为依据，在滑动窗口内自底向上合并相邻段，也提供独立的自底向上操作。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "point-selection"],
+      "mechanism": [
+        "piecewise-model",
+        "point-selection"
+      ],
       "algorithm": "SWAB",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2494,10 +2909,15 @@
     },
     {
       "id": "53",
-      "family": {"group": "transform", "subgroup": "cosine"},
+      "family": {
+        "group": "transform",
+        "subgroup": "cosine"
+      },
       "family_diff": "使用正交归一化的 DCT-II 表示整个窗口，并按比例去除末尾余弦系数。",
       "domain": "time-series",
-      "mechanism": ["spectral-transform"],
+      "mechanism": [
+        "spectral-transform"
+      ],
       "algorithm": "DCT",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2521,7 +2941,10 @@
             "frequency_compressors.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column; transform and coefficients use the input precision",
         "time_axis": "none",
@@ -2535,10 +2958,15 @@
     },
     {
       "id": "52",
-      "family": {"group": "transform", "subgroup": "fourier"},
+      "family": {
+        "group": "transform",
+        "subgroup": "fourier"
+      },
       "family_diff": "通过傅里叶变换保留低频复数系数，并用逆变换重建序列。",
       "domain": "time-series",
-      "mechanism": ["spectral-transform"],
+      "mechanism": [
+        "spectral-transform"
+      ],
       "algorithm": "DFT",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2562,7 +2990,10 @@
             "_basic.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2573,11 +3004,21 @@
         "delivery": "TSF2",
         "spectrum": {
           "entry": {
-            "float32": ["ts_c_encode_spectrum_f32", "ts_c_decode_spectrum_f32"],
-            "float64": ["ts_c_encode_spectrum", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_spectrum_f32",
+              "ts_c_decode_spectrum_f32"
+            ],
+            "float64": [
+              "ts_c_encode_spectrum",
+              "ts_c_decode_ex"
+            ]
           },
           "length": "actual block rows",
-          "norm": ["backward", "ortho", "forward"]
+          "norm": [
+            "backward",
+            "ortho",
+            "forward"
+          ]
         },
         "formats": [
           "TSF2"
@@ -2586,10 +3027,15 @@
     },
     {
       "id": "54",
-      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family": {
+        "group": "transform",
+        "subgroup": "wavelet"
+      },
       "family_diff": "使用 Haar 离散小波分解，并按各层细节系数的原有顺序保留前部系数。",
       "domain": "time-series",
-      "mechanism": ["wavelet"],
+      "mechanism": [
+        "wavelet"
+      ],
       "algorithm": "DWT",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2613,7 +3059,10 @@
             "_multilevel.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2624,12 +3073,28 @@
         "delivery": "TSF2",
         "haar": {
           "entry": {
-            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
-            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_haar_f32",
+              "ts_c_decode_haar_f32"
+            ],
+            "float64": [
+              "ts_c_encode_haar",
+              "ts_c_decode_ex"
+            ]
           },
           "boundary_parameter": "boundary",
           "default_boundary": "symmetric",
-          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "boundary_modes": [
+            "zero",
+            "constant",
+            "symmetric",
+            "periodic",
+            "smooth",
+            "periodization",
+            "reflect",
+            "antisymmetric",
+            "antireflect"
+          ],
           "default_level": "floor(log2(block rows))"
         },
         "formats": [
@@ -2639,10 +3104,15 @@
     },
     {
       "id": "55",
-      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family": {
+        "group": "transform",
+        "subgroup": "wavelet"
+      },
       "family_diff": "使用 Haar 小波包分解，并按系数幅值选择保留项。",
       "domain": "time-series",
-      "mechanism": ["wavelet"],
+      "mechanism": [
+        "wavelet"
+      ],
       "algorithm": "WaveletPacket",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2666,7 +3136,10 @@
             "_wavelet_packets.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2677,12 +3150,28 @@
         "delivery": "TSF2",
         "haar": {
           "entry": {
-            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
-            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_haar_f32",
+              "ts_c_decode_haar_f32"
+            ],
+            "float64": [
+              "ts_c_encode_haar",
+              "ts_c_decode_ex"
+            ]
           },
           "boundary_parameter": "boundary",
           "default_boundary": "symmetric",
-          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "boundary_modes": [
+            "zero",
+            "constant",
+            "symmetric",
+            "periodic",
+            "smooth",
+            "periodization",
+            "reflect",
+            "antisymmetric",
+            "antireflect"
+          ],
           "default_level": "floor(log2(block rows))"
         },
         "formats": [
@@ -2692,10 +3181,15 @@
     },
     {
       "id": "56",
-      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family": {
+        "group": "transform",
+        "subgroup": "wavelet"
+      },
       "family_diff": "对 Haar 分解的细节系数应用硬阈值，保留超过阈值的系数幅值。",
       "domain": "time-series",
-      "mechanism": ["wavelet"],
+      "mechanism": [
+        "wavelet"
+      ],
       "algorithm": "DWT-hard",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2719,7 +3213,10 @@
             "_thresholding.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2730,12 +3227,28 @@
         "delivery": "TSF2",
         "haar": {
           "entry": {
-            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
-            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_haar_f32",
+              "ts_c_decode_haar_f32"
+            ],
+            "float64": [
+              "ts_c_encode_haar",
+              "ts_c_decode_ex"
+            ]
           },
           "boundary_parameter": "boundary",
           "default_boundary": "symmetric",
-          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "boundary_modes": [
+            "zero",
+            "constant",
+            "symmetric",
+            "periodic",
+            "smooth",
+            "periodization",
+            "reflect",
+            "antisymmetric",
+            "antireflect"
+          ],
           "default_level": "floor(log2(block rows))"
         },
         "formats": [
@@ -2745,10 +3258,15 @@
     },
     {
       "id": "57",
-      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family": {
+        "group": "transform",
+        "subgroup": "wavelet"
+      },
       "family_diff": "对 Haar 分解的细节系数应用软阈值，将保留的系数幅值向零收缩。",
       "domain": "time-series",
-      "mechanism": ["wavelet"],
+      "mechanism": [
+        "wavelet"
+      ],
       "algorithm": "DWT-soft",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2772,7 +3290,10 @@
             "_thresholding.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2783,12 +3304,28 @@
         "delivery": "TSF2",
         "haar": {
           "entry": {
-            "float32": ["ts_c_encode_haar_f32", "ts_c_decode_haar_f32"],
-            "float64": ["ts_c_encode_haar", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_haar_f32",
+              "ts_c_decode_haar_f32"
+            ],
+            "float64": [
+              "ts_c_encode_haar",
+              "ts_c_decode_ex"
+            ]
           },
           "boundary_parameter": "boundary",
           "default_boundary": "symmetric",
-          "boundary_modes": ["zero", "constant", "symmetric", "periodic", "smooth", "periodization", "reflect", "antisymmetric", "antireflect"],
+          "boundary_modes": [
+            "zero",
+            "constant",
+            "symmetric",
+            "periodic",
+            "smooth",
+            "periodization",
+            "reflect",
+            "antisymmetric",
+            "antireflect"
+          ],
           "default_level": "floor(log2(block rows))"
         },
         "formats": [
@@ -2798,10 +3335,15 @@
     },
     {
       "id": "58",
-      "family": {"group": "transform", "subgroup": "sine"},
+      "family": {
+        "group": "transform",
+        "subgroup": "sine"
+      },
       "family_diff": "使用 DST-II 的正弦基表示序列，并可设置归一化方式。",
       "domain": "time-series",
-      "mechanism": ["spectral-transform"],
+      "mechanism": [
+        "spectral-transform"
+      ],
       "algorithm": "DST-II",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2825,7 +3367,10 @@
             "_realtransforms.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2836,11 +3381,21 @@
         "delivery": "TSF2",
         "spectrum": {
           "entry": {
-            "float32": ["ts_c_encode_spectrum_f32", "ts_c_decode_spectrum_f32"],
-            "float64": ["ts_c_encode_spectrum", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_spectrum_f32",
+              "ts_c_decode_spectrum_f32"
+            ],
+            "float64": [
+              "ts_c_encode_spectrum",
+              "ts_c_decode_ex"
+            ]
           },
           "length": "actual block rows",
-          "norm": ["backward", "ortho", "forward"],
+          "norm": [
+            "backward",
+            "ortho",
+            "forward"
+          ],
           "orthogonalize": "boolean; defaults to true for ortho norm"
         },
         "formats": [
@@ -2850,10 +3405,15 @@
     },
     {
       "id": "59",
-      "family": {"group": "transform", "subgroup": "hartley"},
+      "family": {
+        "group": "transform",
+        "subgroup": "hartley"
+      },
       "family_diff": "由傅里叶变换结果的实部减虚部得到 Hartley 系数，并保留对称频带。",
       "domain": "time-series",
-      "mechanism": ["spectral-transform"],
+      "mechanism": [
+        "spectral-transform"
+      ],
       "algorithm": "Hartley",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2877,7 +3437,10 @@
             "_basic.py"
           ]
         },
-        "dtype": ["float32", "float64"],
+        "dtype": [
+          "float32",
+          "float64"
+        ],
         "columns": 1,
         "layout": "contiguous value column",
         "time_axis": "none",
@@ -2888,11 +3451,21 @@
         "delivery": "TSF2",
         "spectrum": {
           "entry": {
-            "float32": ["ts_c_encode_spectrum_f32", "ts_c_decode_spectrum_f32"],
-            "float64": ["ts_c_encode_spectrum", "ts_c_decode_ex"]
+            "float32": [
+              "ts_c_encode_spectrum_f32",
+              "ts_c_decode_spectrum_f32"
+            ],
+            "float64": [
+              "ts_c_encode_spectrum",
+              "ts_c_decode_ex"
+            ]
           },
           "length": "actual block rows",
-          "norm": ["backward", "ortho", "forward"]
+          "norm": [
+            "backward",
+            "ortho",
+            "forward"
+          ]
         },
         "formats": [
           "TSF2"
@@ -2901,10 +3474,15 @@
     },
     {
       "id": "60",
-      "family": {"group": "piecewise", "subgroup": "pmc-mr"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "pmc-mr"
+      },
       "family_diff": "使用误差参数拟合分段常数，并可在带时间轴的帧中原样保存时间戳。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -2958,7 +3536,10 @@
           "PMT1"
         ],
         "timestamped": {
-          "entry": ["ts_pmc_encode_time", "ts_pmc_decode_time"],
+          "entry": [
+            "ts_pmc_encode_time",
+            "ts_pmc_decode_time"
+          ],
           "format": "PMT1",
           "values": "native float32; float64 conversion measured separately",
           "time_axis": "stored exactly in frame, including repeated timestamps"
@@ -2967,11 +3548,18 @@
     },
     {
       "id": "61",
-      "family": {"group": "piecewise", "subgroup": "paa"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "paa"
+      },
       "family_diff": "以每段的均值表示该段，可直接指定段数。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
-      "variants": {"paa-segments": "examples/paa-segments.json"},
+      "mechanism": [
+        "piecewise-model"
+      ],
+      "variants": {
+        "paa-segments": "examples/paa-segments.json"
+      },
       "algorithm": "PAA",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -3007,7 +3595,10 @@
           "TSF2"
         ],
         "segments": {
-          "entry": ["ts_c_encode_paa", "ts_c_decode_ex"],
+          "entry": [
+            "ts_c_encode_paa",
+            "ts_c_decode_ex"
+          ],
           "count": "positive, at most the row count of every block",
           "default_block": "entire selected window"
         }
@@ -3015,10 +3606,15 @@
     },
     {
       "id": "62",
-      "family": {"group": "piecewise", "subgroup": "swing"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "swing"
+      },
       "family_diff": "使用误差参数拟合分段直线，并可在保留的原始时间戳处求值。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3072,7 +3668,10 @@
           "SWT1"
         ],
         "timestamped": {
-          "entry": ["ts_swing_encode_time", "ts_swing_decode_time"],
+          "entry": [
+            "ts_swing_encode_time",
+            "ts_swing_decode_time"
+          ],
           "format": "SWT1",
           "values": "native float32; float64 conversion measured separately",
           "time_axis": "stored exactly in frame"
@@ -3081,11 +3680,18 @@
     },
     {
       "id": "63",
-      "family": {"group": "piecewise", "subgroup": "plr"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "plr"
+      },
       "family_diff": "以固定交点逐步收紧分段直线的可行斜率范围，并提供流式输入操作。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
-      "variants": {"plr-63-stream": "examples/plr-63-stream.json"},
+      "mechanism": [
+        "piecewise-model"
+      ],
+      "variants": {
+        "plr-63-stream": "examples/plr-63-stream.json"
+      },
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3139,11 +3745,18 @@
     },
     {
       "id": "64",
-      "family": {"group": "piecewise", "subgroup": "plr"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "plr"
+      },
       "family_diff": "维护误差带上下边界的凸包来更新直线的可行范围，并提供流式输入操作。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
-      "variants": {"plr-64-stream": "examples/plr-64-stream.json"},
+      "mechanism": [
+        "piecewise-model"
+      ],
+      "variants": {
+        "plr-64-stream": "examples/plr-64-stream.json"
+      },
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3197,10 +3810,16 @@
     },
     {
       "id": "65",
-      "family": {"group": "predictive", "subgroup": "adaptive-predictive"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "adaptive-predictive"
+      },
       "family_diff": "以可指定随机种子的自适应模型预测数值，保存残差和最终模型供有损重建。",
       "domain": "time-series",
-      "mechanism": ["prediction", "residual"],
+      "mechanism": [
+        "prediction",
+        "residual"
+      ],
       "algorithm": "APCA (Adaptive Predictive)",
       "project": "apca-native",
       "native_target": "apca_c",
@@ -3221,7 +3840,10 @@
         "layout": "one contiguous value column",
         "time_axis": "none",
         "source": "APCA-Compressor/upstream/apca_compressor.py at e7cb569b578c4a09b08940cce527f4664ed14c90",
-        "entrypoints": ["APCACompressor.encode", "APCACompressor.decode"],
+        "entrypoints": [
+          "APCACompressor.encode",
+          "APCACompressor.decode"
+        ],
         "model_initialization": "uniform binary64 weights via MT19937; optional unsigned 32-bit seed",
         "output": "pickle protocol 4 compressed with zlib; residuals, final weights and bias",
         "recovery": "start from the transmitted final model, clip each recovered value to [-1e6, 1e6], then append it and update the model"
@@ -3231,10 +3853,16 @@
     },
     {
       "id": "66",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "使用标准样条分段搜索，在变点代价下拟合各列共享的变点。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3270,10 +3898,16 @@
     },
     {
       "id": "67",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "使用可配置的 margin，根据候选前驱在各目标状态上的代价执行第一种剪枝。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP / pruning-v1",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3310,10 +3944,16 @@
     },
     {
       "id": "68",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "比较当前最小代价和候选前驱的评分，执行第二种剪枝。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP / pruning-v2",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3349,10 +3989,16 @@
     },
     {
       "id": "69",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "默认用初次样条拟合结果构造候选状态，再进行一次拟合。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP / iterated",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3389,10 +4035,16 @@
     },
     {
       "id": "70",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "在迭代拟合中使用带 margin 的第一种剪枝。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP / iterated-pruning-v1",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3430,10 +4082,16 @@
     },
     {
       "id": "71",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "在迭代拟合中使用基于候选前驱评分的第二种剪枝。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP / iterated-pruning-v2",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3470,10 +4128,16 @@
     },
     {
       "id": "72",
-      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "splineop"
+      },
       "family_diff": "按指定的变点数拟合样条，各列共用这些变点。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model", "spline"],
+      "mechanism": [
+        "piecewise-model",
+        "spline"
+      ],
       "algorithm": "SplineOP / constrained",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3509,10 +4173,15 @@
     },
     {
       "id": "73",
-      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "piecewise-linear-fit"
+      },
       "family_diff": "在系数预算下用动态规划搜索分段位置和各段的拟合次数。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3568,10 +4237,15 @@
     },
     {
       "id": "74",
-      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "piecewise-linear-fit"
+      },
       "family_diff": "先自顶向下拟合线性段，再尝试拆分线性段以降低误差。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3620,10 +4294,15 @@
     },
     {
       "id": "75",
-      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "piecewise-linear-fit"
+      },
       "family_diff": "从常数段开始自顶向下搜索分段和拟合次数，再尝试拆分线性段以降低误差。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3672,10 +4351,15 @@
     },
     {
       "id": "76",
-      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "piecewise-linear-fit"
+      },
       "family_diff": "从指定最低次数的拟合段开始，在系数预算内以自顶向下的贪心策略选择拆分或提高拟合次数。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3730,10 +4414,15 @@
     },
     {
       "id": "77",
-      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "piecewise-linear-fit"
+      },
       "family_diff": "自顶向下选择拟合误差最大的常数段进行拆分，各段保持常数拟合。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3782,10 +4471,15 @@
     },
     {
       "id": "78",
-      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "piecewise-linear-fit"
+      },
       "family_diff": "自顶向下选择拟合误差最大的线性段进行拆分，各段保持线性拟合。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3840,11 +4534,20 @@
     },
     {
       "id": "79",
-      "family": {"group": "numeric-coding", "subgroup": "acd"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "acd"
+      },
       "family_diff": "可直接编码单列 64 位数值，也可把两列映射到同一编码字，配对布局决定能否精确恢复。",
       "domain": "numeric",
-      "mechanism": ["bit-pack"],
-      "variants": {"acd-float64": "examples/acd-float64.json", "acd-f32-pair": "examples/acd-f32-pair.json", "acd-packed-f32": "examples/acd-packed-f32.json"},
+      "mechanism": [
+        "bit-pack"
+      ],
+      "variants": {
+        "acd-float64": "examples/acd-float64.json",
+        "acd-f32-pair": "examples/acd-f32-pair.json",
+        "acd-packed-f32": "examples/acd-packed-f32.json"
+      },
       "algorithm": "ACD",
       "project": "acd-native",
       "native_target": "acd_c",
@@ -3874,7 +4577,10 @@
         "output": "native ACD blocks with a length directory",
         "block_values": {
           "default": 512,
-          "range": [1, 1048576],
+          "range": [
+            1,
+            1048576
+          ],
           "unit": "64-bit words (one per row)",
           "tail": "encode the remaining words without padding"
         },
@@ -3894,8 +4600,17 @@
         "integer_pairs": {
           "dtype": "int64",
           "columns": 2,
-          "pair_layout": ["concat-int", "morton-int"],
-          "pair_bits": {"default": 32, "range": [1, 64]},
+          "pair_layout": [
+            "concat-int",
+            "morton-int"
+          ],
+          "pair_bits": {
+            "default": 32,
+            "range": [
+              1,
+              64
+            ]
+          },
           "prepare": "COrderEncodeInt or ZOrderEncodeInt",
           "recovery": "COrderDecodeInt or ZOrderDecodeInt with Go signed shift semantics; may discard input bits",
           "timing": "16 input bytes per row, one 8-byte native word per row; forward and inverse recorded independently"
@@ -3913,10 +4628,16 @@
     },
     {
       "id": "80",
-      "family": {"group": "symbol-dictionary", "subgroup": "corad"},
+      "family": {
+        "group": "symbol-dictionary",
+        "subgroup": "corad"
+      },
       "family_diff": "从训练数据学习字典，用稀疏系数表示片段，并可启用跨列相关性建模。",
       "domain": "time-series",
-      "mechanism": ["sparse-coding", "dictionary"],
+      "mechanism": [
+        "sparse-coding",
+        "dictionary"
+      ],
       "algorithm": "CORAD",
       "project": "corad-native",
       "native_target": "corad_c",
@@ -3942,7 +4663,10 @@
           ],
           "encode": "lib.lib.sparse_code_with_correlation",
           "decode": "lib.lib.reconstructDataMulti_with_correlation",
-          "sparse_only": ["lib.lib.sparse_code_without_correlation", "lib.lib.reconstructDataMulti_without_correlation"]
+          "sparse_only": [
+            "lib.lib.sparse_code_without_correlation",
+            "lib.lib.reconstructDataMulti_without_correlation"
+          ]
         },
         "native_entry": {
           "train": [
@@ -3959,7 +4683,10 @@
             "corad_denormalize"
           ]
         },
-        "modes": ["correlation", "sparse-only"],
+        "modes": [
+          "correlation",
+          "sparse-only"
+        ],
         "dtype": "float64",
         "columns": "1–64 ordered value columns",
         "values": "finite; at most 1000000 rows and 8000000 values",
@@ -3976,10 +4703,17 @@
     },
     {
       "id": "81",
-      "family": {"group": "transform", "subgroup": "hire"},
+      "family": {
+        "group": "transform",
+        "subgroup": "hire"
+      },
       "family_diff": "对单列 float64 数据使用分层插值和残差量化，支持按层解码。",
       "domain": "time-series",
-      "mechanism": ["hierarchical-interpolation", "residual", "quantization"],
+      "mechanism": [
+        "hierarchical-interpolation",
+        "residual",
+        "quantization"
+      ],
       "algorithm": "HIRE",
       "project": "hire-native",
       "native_target": "hire_c",
@@ -3995,7 +4729,9 @@
       ],
       "input_columns": "one",
       "timestamp": "none",
-      "backends": ["x86-64-v3"],
+      "backends": [
+        "x86-64-v3"
+      ],
       "source_contract": {
         "source_revision": "b8ddff176d58a3cc5473d1af495eb5eee0cea95c",
         "source_entry": {
@@ -4035,10 +4771,17 @@
     },
     {
       "id": "82",
-      "family": {"group": "transform", "subgroup": "hire"},
+      "family": {
+        "group": "transform",
+        "subgroup": "hire"
+      },
       "family_diff": "将分层插值和残差量化扩展到多列 float64 数据，并保留按层解码操作。",
       "domain": "time-series",
-      "mechanism": ["hierarchical-interpolation", "residual", "quantization"],
+      "mechanism": [
+        "hierarchical-interpolation",
+        "residual",
+        "quantization"
+      ],
       "algorithm": "Multivariate HIRE",
       "project": "hire-native",
       "native_target": "hire_c",
@@ -4054,7 +4797,9 @@
       ],
       "input_columns": "1–1024",
       "timestamp": "none",
-      "backends": ["x86-64-v3"],
+      "backends": [
+        "x86-64-v3"
+      ],
       "source_contract": {
         "source_revision": "b8ddff176d58a3cc5473d1af495eb5eee0cea95c",
         "source_entry": {
@@ -4094,10 +4839,15 @@
     },
     {
       "id": "83",
-      "family": {"group": "piecewise", "subgroup": "mix-piece"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "mix-piece"
+      },
       "family_diff": "比较起点向上和向下量化所得到的线段，并进一步合并斜率区间相交的单独线段。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -4150,10 +4900,15 @@
     },
     {
       "id": "84",
-      "family": {"group": "piecewise", "subgroup": "sim-piece"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "sim-piece"
+      },
       "family_diff": "使用就近量化的起点构造线段，按相同的量化起点和相交的斜率区间分组。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
+      "mechanism": [
+        "piecewise-model"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -4206,11 +4961,19 @@
     },
     {
       "id": "85",
-      "family": {"group": "symbol-dictionary", "subgroup": "titchy"},
+      "family": {
+        "group": "symbol-dictionary",
+        "subgroup": "titchy"
+      },
       "family_diff": "在无损编码时自适应更新字典，提供分包流式传输和基于索引的查询操作。",
       "domain": "time-series",
-      "mechanism": ["adaptive-dictionary"],
-      "variants": {"titchy-stream-u64": "examples/titchy-stream-u64.json", "titchy-stream-raw-bytes": "examples/titchy-stream-raw-bytes.json"},
+      "mechanism": [
+        "adaptive-dictionary"
+      ],
+      "variants": {
+        "titchy-stream-u64": "examples/titchy-stream-u64.json",
+        "titchy-stream-raw-bytes": "examples/titchy-stream-raw-bytes.json"
+      },
       "algorithm": "Titchy",
       "project": "titchy-native",
       "native_target": "titchy_c",
@@ -4244,7 +5007,14 @@
         "prepare": "direct uint64 words within configured bit width",
         "output": "TCHY native frame",
         "stream": {
-          "source_entrypoints": ["StreamEncoder::new", "StreamEncoder::push_sample", "StreamEncoder::finish", "StreamDecoder::decode_packet", "stream_encode_command", "stream_decode_command"],
+          "source_entrypoints": [
+            "StreamEncoder::new",
+            "StreamEncoder::push_sample",
+            "StreamEncoder::finish",
+            "StreamDecoder::decode_packet",
+            "stream_encode_command",
+            "stream_decode_command"
+          ],
           "packet_target": "positive usize; CLI default 1; split boundaries and 127 new bases can end a packet before the target",
           "operations": "push, pop and finish in one session; decode packets in order",
           "first_output": "packet capacity, split boundary, dictionary update limit or finish",
@@ -4259,15 +5029,49 @@
         },
         "raw_bytes": {
           "source_format": "bytes",
-          "operations": ["batch", "stream", "collect"],
-          "source_entrypoints": ["compress_raw_bytes", "decompress_raw_bytes", "StreamEncoder", "StreamDecoder", "StreamCollector"],
+          "operations": [
+            "batch",
+            "stream",
+            "collect"
+          ],
+          "source_entrypoints": [
+            "compress_raw_bytes",
+            "decompress_raw_bytes",
+            "StreamEncoder",
+            "StreamDecoder",
+            "StreamCollector"
+          ],
           "native_entrypoints": {
-            "batch": ["titchy_c_encode", "titchy_c_decode"],
-            "stream": ["titchy_stream_write", "titchy_stream_pop", "titchy_stream_finish", "titchy_stream_decode_packet"],
-            "collect": ["titchy_stream_write", "titchy_stream_pop", "titchy_collect_packets"]
+            "batch": [
+              "titchy_c_encode",
+              "titchy_c_decode"
+            ],
+            "stream": [
+              "titchy_stream_write",
+              "titchy_stream_pop",
+              "titchy_stream_finish",
+              "titchy_stream_decode_packet"
+            ],
+            "collect": [
+              "titchy_stream_write",
+              "titchy_stream_pop",
+              "titchy_collect_packets"
+            ]
           },
-          "bits_per_sample": [8, 16, 24, 32, 40, 48, 56, 64],
-          "endian": {"0": "little", "1": "big"},
+          "bits_per_sample": [
+            8,
+            16,
+            24,
+            32,
+            40,
+            48,
+            56,
+            64
+          ],
+          "endian": {
+            "0": "little",
+            "1": "big"
+          },
           "window_unit": "byte",
           "prepare": "unpack a whole number of fixed-width samples into uint64 words",
           "recover": "pack restored uint64 words using TCHY settings or the TSTR sample width and saved byte order",
@@ -4295,10 +5099,16 @@
     },
     {
       "id": "86",
-      "family": {"group": "predictive", "subgroup": "kangaroo"},
+      "family": {
+        "group": "predictive",
+        "subgroup": "kangaroo"
+      },
       "family_diff": "从可配置的历史窗口查找 float64 参考值，可选择快速或紧凑查找并启用尾数位擦除。",
       "domain": "time-series",
-      "mechanism": ["history-reference", "xor"],
+      "mechanism": [
+        "history-reference",
+        "xor"
+      ],
       "algorithm": "Kangaroo",
       "project": "tsbenchmark-algorithms-native",
       "native_target": "tba_native",
@@ -4331,18 +5141,30 @@
         "native_threads": "serial",
         "prepare": "binary64 bit operations with optional erasure and fast or compact history lookup",
         "recover": "recover original binary64 values",
-        "encode_parameters": ["history_window", "reference_mode", "use_erasure"],
+        "encode_parameters": [
+          "history_window",
+          "reference_mode",
+          "use_erasure"
+        ],
         "delivery": "KANG"
       },
       "example": "examples/kangaroo-f64.json"
     },
     {
       "id": "87",
-      "family": {"group": "piecewise", "subgroup": "pbepla-rr"},
+      "family": {
+        "group": "piecewise",
+        "subgroup": "pbepla-rr"
+      },
       "family_diff": "对分段线性模型的残差逐层拟合并降低分辨率，可提取帧前缀以选择恢复误差界。",
       "domain": "time-series",
-      "mechanism": ["piecewise-model"],
-      "variants": {"pbepla-stream": "examples/pbepla-stream.json", "pbepla-prefix-approximate": "examples/pbepla-prefix-approximate.json"},
+      "mechanism": [
+        "piecewise-model"
+      ],
+      "variants": {
+        "pbepla-stream": "examples/pbepla-stream.json",
+        "pbepla-prefix-approximate": "examples/pbepla-prefix-approximate.json"
+      },
       "algorithm": "PBEPLA-RR",
       "project": "tsbenchmark-algorithms-native",
       "native_target": "tba_native",
@@ -4384,29 +5206,60 @@
         "time_axis": "none",
         "values": "finite",
         "first_output": "encoding: after window replay; stream decoding: one value at a time from a complete PBEP frame",
-        "execution_modes": ["batch", "stream"],
+        "execution_modes": [
+          "batch",
+          "stream"
+        ],
         "native_threads": "serial",
         "prepare": "fit layered piecewise linear models on residuals with resolution reduction",
         "recover": "sum the selected layers in the original value domain",
-        "encode_parameters": ["mode", "epsilons", "percent", "resolutions", "source_range", "max_delay", "connected", "symmetric_band"],
+        "encode_parameters": [
+          "mode",
+          "epsilons",
+          "percent",
+          "resolutions",
+          "source_range",
+          "max_delay",
+          "connected",
+          "symmetric_band"
+        ],
         "relative_error_bounds": {
           "source": "algorithms/pbepla_rr/examples/cli_demo.cpp: parse_options and build_params",
           "rule": "percent / 100 times declared source span or observed span; constant fallback max(abs(value), 1)",
-          "defaults": {"progressive": [5, 1, 0.5], "symmetric_band": [5]},
+          "defaults": {
+            "progressive": [
+              5,
+              1,
+              0.5
+            ],
+            "symmetric_band": [
+              5
+            ]
+          },
           "native_adapter": "tba_pbepla_percent_epsilon"
         },
-        "frame_parameters": ["stored_layers"],
-        "decode_parameters": ["layers", "target_epsilon"],
+        "frame_parameters": [
+          "stored_layers"
+        ],
+        "decode_parameters": [
+          "layers",
+          "target_epsilon"
+        ],
         "delivery": "PBEP"
       },
       "example": "examples/pbepla-f64.json"
     },
     {
       "id": "88",
-      "family": {"group": "numeric-coding", "subgroup": "actsd"},
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "actsd"
+      },
       "family_diff": "联合映射两列 float32 坐标并分段编码，可另存毫秒时间轴并单独解码指定段。",
       "domain": "time-series",
-      "mechanism": ["coordinate-mapping"],
+      "mechanism": [
+        "coordinate-mapping"
+      ],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -4460,10 +5313,25 @@
         "native_threads": "serial",
         "prepare": "map each binary32 pair jointly; encode segments and optional separate timestamp stream",
         "recover": "inverse pair mapping and restore timestamp integers",
-        "encode_parameters": ["sfc", "rule", "profile", "phi", "theta", "sample_size", "block_rows", "segmentation", "seg_fallback"],
+        "encode_parameters": [
+          "sfc",
+          "rule",
+          "profile",
+          "phi",
+          "theta",
+          "sample_size",
+          "block_rows",
+          "segmentation",
+          "seg_fallback"
+        ],
         "csv_hex_coordinates": {
           "source": "algorithms/actsd/examples/cli_demo.cpp: read_csv and write_csv",
-          "header": ["x", "y", "x_bits", "y_bits"],
+          "header": [
+            "x",
+            "y",
+            "x_bits",
+            "y_bits"
+          ],
           "optional_first_column": "t",
           "layout": "parse the hexadecimal columns as the actual binary32 words"
         },
@@ -4471,12 +5339,114 @@
           "source": "algorithms/actsd/examples/cli_demo.cpp: read_csv",
           "parameter": "missing",
           "default": "reject",
-          "policies": {"reject": "reject an empty coordinate", "nan": "substitute binary32 0x7fc00000", "drop": "omit the row including its timestamp"},
+          "policies": {
+            "reject": "reject an empty coordinate",
+            "nan": "substitute binary32 0x7fc00000",
+            "drop": "omit the row including its timestamp"
+          },
           "native_adapter": "tba_actsd_prepare_missing"
         },
         "delivery": "ACTS"
       },
       "example": "examples/actsd-timestamp-f32.json"
+    },
+    {
+      "id": "89",
+      "family": {
+        "group": "predictive",
+        "subgroup": "camel"
+      },
+      "family_diff": "将浮点数拆分为整数与小数，分别编码相邻整数之差和小数尾数的 XOR 位；每块独立恢复。",
+      "domain": "time-series",
+      "mechanism": [
+        "decimal-split",
+        "delta",
+        "xor"
+      ],
+      "algorithm": "Camel",
+      "project": "camel-native",
+      "native_target": "basebench_camel",
+      "version": "unique-v1",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float64"
+      ],
+      "input_columns": "one",
+      "timestamp": "none",
+      "source_contract": {
+        "source": {
+          "project": "yoyo185644/camel",
+          "revision": "c4b55c2226163b0bfb6c330aa78b7c0a97d872b3",
+          "entry": [
+            "Camel.addValue(double)",
+            "Camel.close",
+            "CamelDecompressor.readPair"
+          ]
+        },
+        "dtype": "float64",
+        "columns": 1,
+        "time_axis": "none (V-only)",
+        "values": "finite binary64 with magnitude <= INT32_MAX; absolute difference of consecutive truncated integer parts within each block < 65536",
+        "native_threads": "serial",
+        "first_output": "block end",
+        "encode_parameters": [
+          "block_values"
+        ],
+        "block_values_default": 1000,
+        "quality": "lossy: rounds the decimal fraction to at most three decimal places using the upstream split; decimal carry wraps to zero without changing the integer part",
+        "payload": "concatenated MSB-first Camel blocks with a zero closing bit and byte padding",
+        "delivery": "CML1 header stores the value count and block size"
+      },
+      "example": "examples/camel-f64.json"
+    },
+    {
+      "id": "90",
+      "family": {
+        "group": "numeric-coding",
+        "subgroup": "fpzip"
+      },
+      "family_diff": "使用多维浮点预测和范围编码压缩浮点数组，支持指定精度。",
+      "domain": "numeric",
+      "mechanism": [
+        "predictive",
+        "range-coding"
+      ],
+      "algorithm": "FPZIP",
+      "project": "fpzip-fxrz-native",
+      "native_target": "basebench_fpzip_fxrz",
+      "version": "1.3.0",
+      "status": "implemented",
+      "operations": [
+        "encode",
+        "decode"
+      ],
+      "input_dtypes": [
+        "float32",
+        "float64"
+      ],
+      "input_columns": "homogeneous",
+      "timestamp": "none",
+      "source_contract": {
+        "source": "FXRZ precompiled FPZIP 1.3.0",
+        "dtype": [
+          "float32",
+          "float64"
+        ],
+        "columns": "one or homogeneous multiple columns",
+        "time_axis": "none (V-only)",
+        "precision": "0 for lossless; 2..32 for float32 or even values 4..64 for float64",
+        "dimensions": "row-major, nx=columns and ny=rows for tables",
+        "first_output": "block end"
+      },
+      "example": "examples/fpzip-f64.json",
+      "variants": {
+        "fpzip-f32": "examples/fpzip-f32.json",
+        "fpzip-prec16-f64": "examples/fpzip-prec16-f64.json"
+      }
     }
   ]
 }

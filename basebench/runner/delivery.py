@@ -147,7 +147,7 @@ class Plan:
 
 
 def describe_selection(selection):
-    from .execute import BYTE_SELECTIONS, DUAL_TIME_SELECTIONS, NATIVE_MULTICOLUMN
+    from .execute import BYTE_SELECTIONS, CAMEL_SELECTIONS, FPZIP_SELECTIONS, DUAL_TIME_SELECTIONS, NATIVE_MULTICOLUMN
 
     if selection == '88':
         joint = 'native-pair'
@@ -161,7 +161,13 @@ def describe_selection(selection):
             'external_parallelism': ['independent-column-groups', 'independent-row-blocks'], 'layout_simd': ['auto', 'scalar', 'avx2'],
             'table_frame': FORMAT}
 
-    if selection in DUAL_TIME_SELECTIONS:
+    if selection in FPZIP_SELECTIONS:
+        modes.update(time_modes=['auto', 'only-v'], only_v={'entry': 'fpzip', 'origin': 'existing-codec-operation', 'limitations': 'Homogeneous float32 or float64 columns; no timestamps'})
+    elif selection in CAMEL_SELECTIONS:
+        modes.update(time_modes=['auto', 'only-v'], only_v={
+            'entry': 'CML1', 'origin': 'existing-codec-operation',
+            'limitations': 'One float64 value column per native call; no timestamps'})
+    elif selection in DUAL_TIME_SELECTIONS:
         if selection in ('7', '8', '17'):
             entry = {'7': 'GOV1', '8': 'X2V1', '17': 'TSV1'}[selection]
             origin = 'derived-value-stream'

@@ -130,11 +130,11 @@ class BatchTests(unittest.TestCase):
     def test_all_counts_and_environment_incompatibility(self):
         ids = set(catalog.registry(ROOT))
         plan = self.preview('--all')
-        self.assertEqual(plan['configuration_count'], 82)
+        self.assertEqual(plan['configuration_count'], 83)
         self.assertEqual({case['selection'] for case in plan['cases']}, ids)
         result = self.cli('--all', '--data', 'missing.csv', '--output', self.work / 'all', '--progress', 'off')
         self.assertEqual({case['selection'] for case in result['cases']}, ids)
-        self.assertEqual((result['candidate_count'], result['success_count'], result['incompatible_count'], result['failure_count']), (82, 0, 82, 0))
+        self.assertEqual((result['candidate_count'], result['success_count'], result['incompatible_count'], result['failure_count']), (83, 0, 83, 0))
         (self.work / 'value.csv').write_text('value\n1.25\n')
         manifest = self.manifest({'name': 'float', 'path': 'value.csv', 'format': 'csv', 'dtype': 'float32'})
         row = self.preview('--selection', 1, '--data-manifest', manifest,

@@ -11,7 +11,7 @@ from .runner.execute import _input_for, _inspect, _time_delivery, load_config, l
 
 
 LOSSLESS = set(map(str, (*range(1, 12), 14, 15, *range(16, 22), 85, 86, 88)))
-LOSSY = set(map(str, (12, 13, *range(41, 79), *range(80, 85))))
+LOSSY = set(map(str, (12, 13, *range(41, 79), *range(80, 85), 89)))
 TYPES = {'lossless': {'bit-exact', 'byte-exact'}, 'lossy': {'bounded-error', 'observed-error'},
          'unknown': set()}
 METRICS = {'pointwise-absolute', 'rmse', 'acf'}
@@ -52,7 +52,7 @@ def processing(selection, params):
         return ('stream' if params.get('gamma') else 'replay'), 'finish'
     if selection == '87' and params.get('mode') == 'stream':
         return 'replay', 'finish'
-    if selection in set(map(str, (*range(1, 14), *range(16, 22), *range(28, 41), 79, 86, 88))) - {'31'}:
+    if selection in set(map(str, (*range(1, 14), *range(16, 22), *range(28, 41), 79, 86, 88, 89, 90))) - {'31'}:
         return 'batch', 'block'
     return 'batch', 'finish'
 
@@ -134,6 +134,8 @@ def quality(row, doc, prepared):
     provenance = prepared.provenance
     if 'imputation' in provenance or 'actsd_missing_preparation' in provenance:
         group, subgroup, bound = 'lossy', 'observed-error', None
+    if selection == '90':
+        group, subgroup = ('lossy', 'observed-error') if params.get('prec', 0) else ('lossless', 'bit-exact')
     if group == 'lossy':
         metric.extend(['pointwise-absolute', 'rmse'])
     result = {'type': {'group': group, **({'subgroup': subgroup} if subgroup else {})},

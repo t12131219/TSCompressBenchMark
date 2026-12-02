@@ -1,0 +1,5 @@
+add_library(basebench_camel SHARED src/camel.c)
+target_include_directories(basebench_camel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(basebench_camel PRIVATE c_std_11)
+target_compile_options(basebench_camel PRIVATE -ffp-contract=off)
+target_link_libraries(basebench_camel PRIVATE m)

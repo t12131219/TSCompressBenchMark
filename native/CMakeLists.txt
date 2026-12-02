@@ -36,5 +36,8 @@ add_subdirectory(codecs/splineop-native)
 add_subdirectory(codecs/timeseries-native)
 add_subdirectory(codecs/titchy-native)
 add_subdirectory(codecs/tsbenchmark-algorithms-native)
+add_subdirectory(codecs/camel-native)
 
 add_subdirectory(adapters/layout codecs/layout)
+
+add_subdirectory(codecs/fpzip-fxrz-native)

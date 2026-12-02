@@ -86,7 +86,8 @@ def common(destination):
 
 
 def install_libraries(build, destination):
-    libs = sorted((build / "native/codecs").rglob("*.so"))
+    libs = sorted(p for p in (build / "native/codecs").rglob("*.so*")
+                  if p.name.endswith(".so") or ".so." in p.name)
     if not libs:
         raise RuntimeError(f"there are no shared codec libraries in {build}")
     names = {p.name for p in libs}

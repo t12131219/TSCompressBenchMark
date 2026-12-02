@@ -31,8 +31,12 @@ class CatalogTests(unittest.TestCase):
 
     def test_registry_family_differences(self):
         path = ROOT / 'configs/codecs/registry.json'
-        rows = json.loads(path.read_text(encoding='utf-8'))['selections']
-        self.assertEqual(len(rows), 82)
+        registry = json.loads(path.read_text(encoding='utf-8'))
+        rows = registry['selections']
+        self.assertEqual(len(rows), 84)
+        self.assertEqual(registry['selection_count'], len(rows))
+        self.assertEqual(registry['project_count'], len({row['project'] for row in rows}))
+        self.assertEqual(registry['project_count'], 31)
         for row in rows:
             with self.subTest(selection=row['id']):
                 self.assertIsInstance(row['family_diff'], str)
@@ -54,7 +58,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([row['id'] for row in rows], ['1', '2', '3', '4'])
         self.assertEqual(rows[0], elf)
         rows = self.cli('list', '--family-group', 'predictive')['implemented']
-        self.assertEqual({row['id'] for row in rows}, {*map(str, range(1, 9)), *map(str, range(16, 22)), '65', '86'})
+        self.assertEqual({row['id'] for row in rows}, {*map(str, range(1, 9)), *map(str, range(16, 22)), '65', '86', '89'})
         self.assertTrue(all(row['family']['group'] == 'predictive' for row in rows))
 
         rows = self.cli('list', '--family', 'elf', '--family', 'zfp', '--family', 'alp',
@@ -66,6 +70,7 @@ class CatalogTests(unittest.TestCase):
     def test_list_group_by_family(self):
         grouped = self.cli('list', '--group-by-family')['families']
         self.assertEqual(len(grouped), 7)
+        self.assertEqual([row['id'] for row in grouped['numeric-coding']['fpzip']], ['90'])
         self.assertEqual([row['id'] for row in grouped['predictive']['elf']], ['1', '2', '3', '4'])
         flat = self.cli('list')
         listed = {row['id']: row for row in flat['implemented'] + flat['pending']}
@@ -92,13 +97,17 @@ class CatalogTests(unittest.TestCase):
 
     def test_family_catalog_and_select_only(self):
         rows = self.cli('list')['implemented']
-        self.assertEqual(len(rows), 82)
-        self.assertEqual({row['id'] for row in rows}, {str(n) for n in (*range(1, 22), *range(28, 89))})
+        self.assertEqual(len(rows), 84)
+        self.assertEqual({row['id'] for row in rows}, {str(n) for n in (*range(1, 22), *range(28, 91))})
         self.assertTrue(all(row['family']['group'] and row['family']['subgroup'] and row['domain']
                             and row['mechanism'] and row['configurations'] for row in rows))
-        for family, ids in [('chimp', {'5', '6'}), ('sprintz', {'18', '19', '20', '21'})]:
+        for family, ids in [('chimp', {'5', '6'}), ('sprintz', {'18', '19', '20', '21'}), ('camel', {'89'})]:
             plan = self.suite({'select': {'family': {'subgroup': [family]}}}, '--preview')
             self.assertEqual({row['selection'] for row in plan['cases']}, ids)
+        camel, = self.suite({'select': {'family': {'subgroup': ['camel']}, 'type': {'group': ['lossy']},
+                                       'input': {'dtype': ['float64']}}}, '--preview')['cases']
+        self.assertEqual(camel['tags']['type'], {'group': 'lossy', 'subgroup': 'observed-error'})
+        self.assertEqual(camel['tags']['processing'], {'input': 'batch', 'first_output': 'block'})
         plan = self.suite({'select': {'family': {'group': ['byte-general']}, 'mechanism': ['lz-match']}}, '--preview')
         self.assertEqual({row['selection'] for row in plan['cases']}, {'32', *map(str, range(34, 41))})
 

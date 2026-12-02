@@ -12,7 +12,7 @@ from ..metrics.stages import adapter_stage, codec_observations, input_preparatio
 from . import delivery as table_delivery, parallel
 from .elf import _api as elf_api, block_values_max as elf_block_values_max, encode as elf_encode, decode as elf_decode, validate_values as validate_elf_values, Transport
 from .chimp import _api as chimp_api, validate_values as validate_chimp_values, encode_column as chimp_encode_column, decode_column as chimp_decode_column
-from . import gorilla
+from . import camel, fpzip, gorilla
 from . import lzbench, lz4_continuation, lzbench_extended
 from .native import Timing, measure, int_option, float_option
 from .table import Layout, LayoutTiming
@@ -29,6 +29,8 @@ from . import series, mixsim, models, spline, word, corad, hire, tba, timed_mode
 
 ELF_MODES = {"1": 0, "2": 1, "3": 2, "4": 3}
 CHIMP_MODES = {"5": 0, "6": 1}
+CAMEL_SELECTIONS = set(camel.CODECS)
+FPZIP_SELECTIONS = set(fpzip.CODECS)
 GORILLA_SELECTIONS = {"7", "8"}
 LZBENCH_SELECTIONS = set(lzbench.CODECS)
 ENTROPY_SELECTIONS = set(entropy.CODECS)
@@ -47,11 +49,11 @@ MODEL_SELECTIONS = set(models.CODECS)
 WORD_SELECTIONS = set(word.CODECS)
 TABLE_FAMILIES = {selection: family for family in (corad, hire, tba) for selection in family.CODECS}
 TABLE_SELECTIONS = set(TABLE_FAMILIES)
-NATIVE_MULTICOLUMN = TSX_SELECTIONS | SPRINTZ_SELECTIONS | ZFP_SELECTIONS | spline.SELECTIONS | {"80", "82", "88"}
+NATIVE_MULTICOLUMN = FPZIP_SELECTIONS | TSX_SELECTIONS | SPRINTZ_SELECTIONS | ZFP_SELECTIONS | spline.SELECTIONS | {"80", "82", "88"}
 FLOAT_DTYPES = {"float32", "float64"}
 BINARY64_WORD_SELECTIONS = FPC_SELECTIONS | GORILLA_SELECTIONS | TSX_SELECTIONS
-DECODE_FRAME_PREPARATION = {neats.MODEL_LOAD, "elf_prepare_bit_lengths", "elf_prepare_packet_lengths", "alp_inspect_header", "zfp_frame_unpack", "cameo_frame_unpack", "dct_frame_unpack", "tsf2_unpack_coefficients", "tsf2_unpack_model"}
-ENCODE_FRAME_EXPORT = {"elf_copy_encoded_payload", "elf_export_bit_lengths", "elf_export_packet_lengths",
+DECODE_FRAME_PREPARATION = {camel.FRAME_UNPACK, neats.MODEL_LOAD, "elf_prepare_bit_lengths", "elf_prepare_packet_lengths", "alp_inspect_header", "zfp_frame_unpack", "cameo_frame_unpack", "dct_frame_unpack", "tsf2_unpack_coefficients", "tsf2_unpack_model"}
+ENCODE_FRAME_EXPORT = {camel.FRAME_PACK, "elf_copy_encoded_payload", "elf_export_bit_lengths", "elf_export_packet_lengths",
                       "chimp_copy_encoded_blocks", "chimp_join_encoded_blocks",
                        "alp_copy_encoded_frame", "neats_copy_encoded_frame",
                        "sprintz_copy_native_encoded_blocks", "sprintz_copy_encoded_blocks", "sprintz_frame_pack", "zfp_frame_pack", "zfp_copy_encoded_frame",
@@ -59,7 +61,7 @@ ENCODE_FRAME_EXPORT = {"elf_copy_encoded_payload", "elf_export_bit_lengths", "el
                        "qabba_copy_encoded_symbols", "qabba_symbol_frame_pack", "transform_copy_encoded_frame",
                        "titchy_collect_packets", "cof_copy_encoded_frame", mixsim.FRAME_COPY, "dct_frame_pack", "tsf2_pack_coefficients", "tsf2_pack_model"}
 ENCODE_LAYOUT_COPY_STAGES = {"column_major_layout", "pair_lane_layout"}
-DECODE_COPY_STAGES = {mixsim.AXIS_COPY, "elf_copy_output", "chimp_copy_blocks", "chimp_join_blocks", "alp_copy_output", "neats_copy_output", "zfp_copy_output", "copy_decoded_values",
+DECODE_COPY_STAGES = {"fpzip_copy_decoded", camel.DECODE_COPY, mixsim.AXIS_COPY, "elf_copy_output", "chimp_copy_blocks", "chimp_join_blocks", "alp_copy_output", "neats_copy_output", "zfp_copy_output", "copy_decoded_values",
                       "qabba_symbol_frame_unpack", "actsd_split_values_and_time_axis", "actsd_copy_row_major_values",
                       "restore_row_major_layout", "restore_pair_lane_layout"}
 
@@ -142,9 +144,9 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
             raise ValueError("coordinate_column requires both columns and cannot be combined with imputation")
     if selection in PCODEC_SELECTIONS:
         bit_patterns = ("float16", "float32", "float64")
-    elif selection in NEATS_SELECTIONS | BINARY64_WORD_SELECTIONS:
+    elif selection in NEATS_SELECTIONS | BINARY64_WORD_SELECTIONS | CAMEL_SELECTIONS:
         bit_patterns = ("float64",)
-    elif selection in ALP_SELECTIONS | ELF_MODES.keys() | CHIMP_MODES.keys():
+    elif selection in ALP_SELECTIONS | FPZIP_SELECTIONS | ELF_MODES.keys() | CHIMP_MODES.keys():
         bit_patterns = FLOAT_DTYPES
     else:
         bit_patterns = (tba.BIT_PATTERN_DTYPES.get(selection),)
@@ -300,6 +302,9 @@ def _time_delivery(doc, prepared):
     if requested not in ("auto", "tv", "only-v"):
         raise ValueError("delivery.time_mode must be auto, tv or only-v")
     selection = str(doc.get("selection"))
+    if selection in CAMEL_SELECTIONS | FPZIP_SELECTIONS and (requested == "tv" or
+            (requested == "auto" and prepared.time_axis is not None)):
+        raise SourceInputReject(f"{camel.CODECS.get(selection, fpzip.CODECS.get(selection))} supports only value delivery; set delivery.time_mode=only-v to exclude timestamps")
     if selection not in DUAL_TIME_SELECTIONS and requested == "auto":
         return prepared
     if prepared.start_axis is not None and prepared.time_axis is None:
@@ -332,7 +337,7 @@ def _input_for(doc, prepared):
     selection = str(doc.get("selection", ""))
     if prepared.provenance.get("format") == "bytes" and selection not in BYTE_SELECTIONS | {"85"}:
         raise SourceInputReject(f"selection {selection} does not accept raw byte input")
-    if selection not in (ELF_MODES.keys() | CHIMP_MODES.keys() | GORILLA_SELECTIONS | LZBENCH_SELECTIONS
+    if selection not in (ELF_MODES.keys() | CHIMP_MODES.keys() | CAMEL_SELECTIONS | FPZIP_SELECTIONS | GORILLA_SELECTIONS | LZBENCH_SELECTIONS
                          | ENTROPY_SELECTIONS | ALP_SELECTIONS | PCODEC_SELECTIONS | SERF_SELECTIONS
                          | NEATS_SELECTIONS | FPC_SELECTIONS | TSX_SELECTIONS
                          | ZFP_SELECTIONS | SPRINTZ_SELECTIONS | SERIES_SELECTIONS | MODEL_SELECTIONS | WORD_SELECTIONS | TABLE_SELECTIONS):
@@ -369,6 +374,10 @@ def _input_for(doc, prepared):
         codec = "ELF"
     elif selection in CHIMP_MODES:
         codec = "Chimp" if selection == "5" else "ChimpN"
+    elif selection in FPZIP_SELECTIONS:
+        codec = fpzip.CODECS[selection]
+    elif selection in CAMEL_SELECTIONS:
+        codec = camel.CODECS[selection]
     else:
         codec = "Gorilla" if selection == "7" else "Gorilla XOR2"
     serialization = doc.get("params", {}).get("serialization")
@@ -398,6 +407,8 @@ def _input_for(doc, prepared):
         raise SourceInputReject(f"{codec} native input requires float64; received {dtype}")
     if selection in NEATS_SELECTIONS and dtype != "int64":
         raise SourceInputReject(f"{codec} native input requires int64; received {dtype}")
+    if selection in FPZIP_SELECTIONS and (dtype not in fpzip.TYPE_CODES or len(set(prepared.dtypes)) != 1 or not prepared.shape[0]):
+        raise SourceInputReject("FPZIP requires nonempty homogeneous float32 or float64 columns")
     if selection in ZFP_SELECTIONS and (dtype not in zfp.TYPE_CODES or len(set(prepared.dtypes)) != 1):
         raise SourceInputReject("ZFP requires homogeneous int32, int64, float32 or float64 columns")
     if selection in PCODEC_SELECTIONS and dtype not in pcodec.TYPE_CODES:
@@ -411,11 +422,11 @@ def _input_for(doc, prepared):
         expected = tba.BIT_PATTERN_DTYPES.get(selection, "float64")
         if set(prepared.dtypes) != {expected}:
             raise SourceInputReject(f"{codec} native input requires homogeneous {expected} columns")
-    if selection in GORILLA_SELECTIONS and dtype != "float64":
+    if selection in GORILLA_SELECTIONS | CAMEL_SELECTIONS and dtype != "float64":
         raise SourceInputReject(f"{codec} native input requires float64; received {dtype}")
     if selection in ELF_MODES.keys() | CHIMP_MODES.keys() and dtype not in FLOAT_DTYPES:
         raise SourceInputReject(f"{codec} native input requires float32 or float64; received {dtype}")
-    if selection not in (PCODEC_SELECTIONS | ALP_SELECTIONS | ELF_MODES.keys() | CHIMP_MODES.keys() | BINARY64_WORD_SELECTIONS | tba.BIT_PATTERN_DTYPES.keys()) and any(prepared.missing.get("after", ())):
+    if selection not in (PCODEC_SELECTIONS | ALP_SELECTIONS | ELF_MODES.keys() | CHIMP_MODES.keys() | BINARY64_WORD_SELECTIONS | CAMEL_SELECTIONS | FPZIP_SELECTIONS | tba.BIT_PATTERN_DTYPES.keys()) and any(prepared.missing.get("after", ())):
         native_fill = selection == "43" or selection == "42" and "fillm" in doc.get("params", {})
         if not native_fill or sum(math.isnan(x) for x, in struct.iter_unpack("<d", prepared.column(0))) != sum(prepared.missing["after"]):
             raise ValueError(f"{codec} input contains missing values; an applicable imputation was not requested")
@@ -555,6 +566,12 @@ def _inspect(doc, prepared, load_ns):
         if type(block) is not int or block < 1:
             raise ValueError("Chimp block_values must be a positive integer")
         options = {"window": window, "operation": operation, "block_values": block, "first_output": "block end"}
+    elif selection in FPZIP_SELECTIONS:
+        codec = fpzip.CODECS[selection]
+        options = fpzip.options(dtype, params)
+    elif selection in CAMEL_SELECTIONS:
+        codec = camel.CODECS[selection]
+        options = camel.options(params, values)
     elif selection in GORILLA_SELECTIONS:
         codec = "Gorilla" if selection == "7" else "Gorilla XOR2"
         if timestamps is None:
@@ -698,6 +715,10 @@ def _check_native_codec(root, prepared, info):
             elf_api(root)
     elif selection in CHIMP_MODES:
         chimp_api(root)
+    elif selection in FPZIP_SELECTIONS:
+        fpzip.Codec(root)
+    elif selection in CAMEL_SELECTIONS:
+        camel.Codec(root)
     elif selection in GORILLA_SELECTIONS:
         if prepared.time_axis is None:
             gorilla.ValueChunk(root, selection)
@@ -825,6 +846,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     selection, dtype, values, timestamps = _input_for(doc, prepared)
     elf_mode = ELF_MODES.get(selection)
     chimp_mode = CHIMP_MODES.get(selection)
+    fpzip_codec = fpzip.Codec(project_root) if selection in FPZIP_SELECTIONS else None
+    camel_codec = camel.Codec(project_root) if selection in CAMEL_SELECTIONS else None
     gorilla_mode = selection in GORILLA_SELECTIONS
     gorilla_forward_copies, gorilla_reverse_copies = [], []
     gorilla_values = gorilla_mode and timestamps is None
@@ -913,7 +936,7 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         chunk_count = (data_bytes + block_bytes - 1) // block_bytes
     if entropy_mode:
         chunk_count = (len(values) + entropy.BLOCK - 1) // entropy.BLOCK
-    calls_per_repetition = (1 if elf_mode is not None or gorilla_mode or pcodec_mode or lossy_serf_mode or neats_mode or fpc_mode or tsx_mode or zfp_mode or series_codec or model_codec or word_codec or table_codec or alp_mode else chunk_count)
+    calls_per_repetition = (1 if elf_mode is not None or gorilla_mode or pcodec_mode or lossy_serf_mode or neats_mode or fpc_mode or tsx_mode or zfp_mode or series_codec or model_codec or word_codec or table_codec or alp_mode or camel_codec or fpzip_codec else chunk_count)
     if sprintz_mode:
         calls_per_repetition = ((prepared.shape[0] + info["block_rows"] - 1) // info["block_rows"])
     if selection == "79":
@@ -966,6 +989,30 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
             restored, decoded = gorilla_codec.decode(frame, rows, gorilla_reverse_copies)
             dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
             reverse_finished = time.perf_counter_ns()
+        elif fpzip_codec:
+            rows, columns = prepared.shape
+            encoded = fpzip_codec.encode(values, dtype, rows, columns, info["prec"])
+            frame = encoded.data
+            forward_adapters.extend(encoded.options["adapter_stages"])
+            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+            reverse_started = time.perf_counter_ns()
+            decoded = fpzip_codec.decode(frame, dtype, rows, columns)
+            reverse_finished = time.perf_counter_ns()
+            restored = decoded.data
+            reverse_adapters.extend(decoded.options["adapter_stages"])
+            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+        elif camel_codec:
+            encoded = camel_codec.encode(values, prepared.shape[0], block_values)
+            frame = encoded.data
+            native_payload_bytes = encoded.options["payload_bytes"]
+            forward_adapters.extend(encoded.options["adapter_stages"])
+            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+            reverse_started = time.perf_counter_ns()
+            decoded = camel_codec.decode(frame, prepared.shape[0])
+            reverse_finished = time.perf_counter_ns()
+            restored = decoded.data
+            reverse_adapters.extend(decoded.options["adapter_stages"])
+            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
         elif gorilla_mode:
             rows = prepared.shape[0]
             split = info.get("split_row", 0)
@@ -1433,6 +1480,9 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
             meta["native_format"] = info["format"]
     if chimp_mode is not None or gorilla_mode or tsx_mode:
         meta["operation"] = info["operation"]
+    if camel_codec:
+        meta.update(native_format=info["format"], operation=info["operation"],
+                    block_values=block_values, native_payload_bytes=native_payload_bytes)
     if tsx_mode:
         meta.update(native_format=info["format"], time_axis_embedded=timestamps is not None,
                     native_time_unit=info["native_time_unit"])
@@ -1596,9 +1646,11 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
             copied = series_decoded.options["retained_coefficient_bytes"]
         elif name == "tsf2_prepare_haar_input":
             copied = samples[-1][1]
+        elif name == camel.FRAME_PACK:
+            copied = samples[-1][1]
         elif name in ENCODE_FRAME_EXPORT:
             copied = 0 if name.startswith("elf_export_") or name in {"cameo_frame_pack", "dct_frame_pack", "tsf2_pack_coefficients", "tsf2_pack_model"} else samples[-1][2]
-        elif name in DECODE_COPY_STAGES | ENCODE_LAYOUT_COPY_STAGES or name in DECODE_FRAME_PREPARATION - {neats.MODEL_LOAD, "alp_inspect_header", "zfp_frame_unpack", "cameo_frame_unpack"}:
+        elif name in DECODE_COPY_STAGES | ENCODE_LAYOUT_COPY_STAGES | {camel.ENCODE_COPY, "fpzip_copy_encoded"} or name in DECODE_FRAME_PREPARATION - {neats.MODEL_LOAD, "alp_inspect_header", "zfp_frame_unpack", "cameo_frame_unpack"}:
             copied = samples[-1][2]
         elif name in {mixsim.AXIS_RESTORE, mixsim.EPSILON_PREPARE, "prepare_float64_coordinates", "apca_initialize_weights", "alp_inspect_header", "zfp_frame_unpack", "cameo_frame_unpack"}:
             copied = 0
@@ -1628,7 +1680,7 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
                 timed_models.AXIS_PACK, timed_models.AXIS_UNPACK, timed_models.FRAME_PACK,
                 timed_models.FRAME_UNPACK, timed_models.FRAME_COPY}:
             stage.update(scope="framing", in_place=name == "dct_frame_pack")
-        elif name in DECODE_COPY_STAGES | ENCODE_LAYOUT_COPY_STAGES | {series.cameo.LINE_PREFIX, "zfp_array_export", "zfp_array_import", "zfp_stage_field_input", "qabba_symbol_id_restore", "qabba_symbol_ids", "tsf2_prepare_haar_input", timed_models.OUTPUT_COPY, mixsim.AXIS_RESTORE, mixsim.EPSILON_PREPARE}:
+        elif name in DECODE_COPY_STAGES | ENCODE_LAYOUT_COPY_STAGES | {camel.ENCODE_COPY, "fpzip_copy_encoded", series.cameo.LINE_PREFIX, "zfp_array_export", "zfp_array_import", "zfp_stage_field_input", "qabba_symbol_id_restore", "qabba_symbol_ids", "tsf2_prepare_haar_input", timed_models.OUTPUT_COPY, mixsim.AXIS_RESTORE, mixsim.EPSILON_PREPARE}:
             stage["in_place"] = False
         if name in {"sprintz_copy_native_encoded_blocks", "sprintz_copy_encoded_blocks"}:
             sprintz.block_observations(stage, [d.blocks for d in sprintz_decoded_rounds])
@@ -1688,6 +1740,10 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         for stage in stages[-2:]:
             stage["blocks"] = len(chunk_sizes)
         stages[-1]["allocated_bytes"] = codec_restored_bytes
+    if camel_codec:
+        for stage in stages[-2:]:
+            stage["blocks"] = decoded.options["blocks"]
+        stages[-1]["allocated_bytes"] = decoded.buffer_bytes
     if elf_mode is not None:
         for stage in stages[-2:]:
             stage["blocks"] = max(1, (prepared.shape[0] + block_values - 1) // block_values)
@@ -1860,6 +1916,12 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
                                   "format": meta["native_format"]})
         if timed_model or "codec_input_rows" in info:
             rec["native_input_bytes"] = codec_input_bytes
+    if fpzip_codec and info["prec"]:
+        rec.update(recovery_exact=series_quality["bitwise_exact"], quality=series_quality, codec_options={"prec": info["prec"], "format": "fpzip"})
+    if camel_codec:
+        rec.update(recovery_exact=series_quality["bitwise_exact"], quality=series_quality,
+                   native_payload_bytes=native_payload_bytes, frame_header_bytes=camel.HEADER.size,
+                   codec_options={key: info[key] for key in ("operation", "block_values", "format")})
     if model_codec or word_codec or table_codec:
         excluded = {"selection", "codec", "dtype", "shape", "execution", "input_bytes", "value_bytes", "time_axis_bytes",
                     "time_axis", "load_ns", "provenance"}
@@ -2141,6 +2203,21 @@ def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None,
             tuple(meta["chunk_sizes"]), meta["chunk_values"], incremental=meta.get("operation") == "lifecycle",
             stages=conversions)
         codec_stage(Timing(wall, cpu), len(wire), len(result), len(result)).update(blocks=len(meta["chunk_sizes"]))
+        adapter_stages(conversions)
+    elif selection in FPZIP_SELECTIONS:
+        decoded = fpzip.Codec(project_root).decode(wire, meta["dtype"], meta["rows"], len(meta["columns"]))
+        result = decoded.data
+        codec_stage(decoded.timing, len(wire), len(result), decoded.buffer_bytes)
+        adapter_stages(decoded.options["adapter_stages"])
+    elif selection in CAMEL_SELECTIONS:
+        if meta["dtype"] != "float64" or len(meta["columns"]) != 1:
+            raise ValueError("Camel recovery requires one float64 value column")
+        decoded = camel.Codec(project_root).decode(wire, meta["rows"])
+        result = decoded.data
+        conversions = decoded.options["adapter_stages"]
+        adapter_stages(conversions, framing=True)
+        codec_stage(decoded.timing, decoded.options["payload_bytes"], len(result), decoded.buffer_bytes).update(
+            blocks=decoded.options["blocks"])
         adapter_stages(conversions)
     elif selection in GORILLA_SELECTIONS and meta.get("native_format") == gorilla.VALUE_FORMATS[selection]:
         copies = []

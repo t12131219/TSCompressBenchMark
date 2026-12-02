@@ -8,7 +8,7 @@
 | `experiments/multivariate/values-v2/sprintz.sh` | `examples/sprintz-delta-u16.json`，多列无符号整数 | `runs/values-v2/sprintz/` |
 | `experiments/timestamped/timed-v2/mix-piece.sh` | `examples/mix-piece-unit-timestamp-f64.json`，显式时间轴 | `runs/timed-v2/mix-piece/` |
 | `experiments/bytes/values-v2/zstd-levels.sh` | `configs/suites/zstd-levels.json`，同一字节输入的多个压缩级别 | `runs/values-v2/zstd-levels/` |
-| `workflows/run-selections.sh` | `configs/suites/selections.json`，为 82 个选项分别选择适用输入 | `runs/selections/` |
+| `workflows/run-selections.sh` | `configs/suites/selections.json`，为 83 个选项分别选择适用输入 | `runs/selections/` |
 | `workflows/compare-formats.sh` | `configs/suites/formats.json`，比较同一列的 CSV、TXT、NPY 窗口，并检查 ELF 对带时间轴输入的拒绝 | `runs/formats/` |
 | `workflows/profile-stages.sh` | `configs/suites/stages.json`，测量样本布局、整数平移、跨步长布局和帧处理 | `runs/stages/` |
 | `workflows/train-and-run-qabba.sh` | `examples/qabba-train.json` 训练；以生成的模型运行 `examples/qabba-model-f64.json` | `runs/qabba/`；第二、三个参数分别为训练和推理配置 |
