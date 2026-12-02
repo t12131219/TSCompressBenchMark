@@ -38,7 +38,7 @@ class Progress:
     def _summary(self):
         counts = [self._counts(key) for key in self.order if key is not None]
         ended = sum(not count[None] for count in counts)
-        successful = sum(not (count[None] or count['failed'] or count['skipped']) and count['passed'] > 0
+        successful = sum(not (count[None] or count['failed'] or count['skipped'] or count['incompatible']) and count['passed'] > 0
                          for count in counts)
         return f'Algorithms ended {ended}/{self.total}; required cases passed {successful}/{self.total}'
 
@@ -52,7 +52,8 @@ class Progress:
         stages = ', '.join(dict.fromkeys(self.states[case] for case in cases if case not in self.statuses)) or 'finished'
         yield (f'{title}: {stages}; cases {len(cases)-count[None]}/{len(cases)}; '
                f'passed={count["passed"]} expected-rejection={count["rejected_as_expected"]} '
-               f'failed={count["failed"]} environment-limited={count["skipped"]}')
+               f'failed={count["failed"]} environment-limited={count["skipped"]}'
+               + (f' incompatible={count["incompatible"]}' if count["incompatible"] else ''))
         if self.detail == 'case':
             for case in cases:
                 state = self.statuses.get(case, self.states[case])

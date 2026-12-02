@@ -14,6 +14,7 @@ CODECS = {
 }
 ALGORITHMS = dict(zip(CODECS, range(4)))
 WIDTHS = {"uint8": 8, "uint16": 16}
+LOWDIM_COLUMNS = {"uint8": 4, "uint16": 2}
 PATHS = {"auto": 0, "generic": 1, "lowdim": 2}
 HEADER = struct.Struct("<4sBBBBIQ")
 LENGTH = struct.Struct("<I")
@@ -90,19 +91,32 @@ def block_rows(width, columns, message_bytes=BLOCK_BYTES):
     return message_bytes // (columns * (width // 8))
 
 
-def options(dtype, columns, params, selection=None):
+def column_limit(dtype, params, selection=None):
     if dtype not in WIDTHS:
         raise ValueError("Sprintz requires uint8 or uint16 input values")
-    width = WIDTHS[dtype]
     path = params.get("path", "auto")
     if type(path) is not str or path not in PATHS:
         raise ValueError("Sprintz path must be auto, generic, or lowdim")
     if selection in ("20", "21") and path != "auto":
         raise ValueError("Sprintz Huff0 requires path: auto")
+    return LOWDIM_COLUMNS[dtype] if path == "lowdim" else 128
+
+
+def column_groups(columns, limit, dtype, params):
+    edges = list(range(0, columns, limit)) + [columns]
+    if len(edges) > 2 and params.get("path", "auto") == "auto" and params.get("native_query") is True:
+        # Leave enough columns in the last group for native generic packing.
+        edges[-2] = min(edges[-2], columns - LOWDIM_COLUMNS[dtype] - 1)
+    return [tuple(range(start, stop)) for start, stop in zip(edges[:-1], edges[1:], strict=True)]
+
+
+def options(dtype, columns, params, selection=None):
+    limit = column_limit(dtype, params, selection)
+    width, path = WIDTHS[dtype], params.get("path", "auto")
     if not 1 <= columns <= 128:
         raise ValueError("Sprintz requires 1 to 128 synchronized value columns")
-    lowdim_max = 4 if width == 8 else 2
-    if path == "lowdim" and columns > lowdim_max:
+    lowdim_max = LOWDIM_COLUMNS[dtype]
+    if path == "lowdim" and columns > limit:
         raise ValueError(f"Sprintz lowdim supports at most {lowdim_max} columns for {width}-bit input")
     packing = "lowdim" if path == "lowdim" or (path == "auto" and columns <= lowdim_max) else "generic"
     unknown = params.keys() - {"path", "message_bytes", "native_query"}

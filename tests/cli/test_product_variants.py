@@ -86,8 +86,9 @@ class VariantTests(unittest.TestCase):
             self.assertGreaterEqual(implicit["quality"]["max_abs_error"], 0)
             explicit = self.run_case(EXAMPLES / f"plr-{selection}-timestamp.json", f"explicit-{selection}")
             self.assertEqual(explicit["codec_options"]["format"], "PLRXY2")
-            stages = {x["name"] for x in explicit["performance"]["stages"] if x["scope"] == "adapter"}
-            self.assertTrue({"prepare_float64_coordinates", "restore_int64_coordinates"} <= stages)
+            stages = {stage["name"]: stage for stage in explicit["performance"]["stages"]}
+            for name in ("prepare_float64_coordinates", "restore_int64_coordinates"):
+                self.assertEqual((stages[name]["scope"], stages[name]["backend"]), ("framework_layout", "scalar"))
 
     def test_piecewise_time_coordinates(self):
         for selection in ("73", "76", "78"):
@@ -150,7 +151,7 @@ class VariantTests(unittest.TestCase):
                                         ("piecewise_model_storage", "forward"),
                                         ("extract_float64_coordinates", "reverse")):
                     stage = stages[name]
-                    self.assertEqual((stage["scope"], stage["direction"]), ("adapter", direction))
+                    self.assertEqual((stage["scope"], stage["direction"]), ("framework_layout" if name == "split_piecewise_columns" else "adapter", direction))
                     self.assertGreater(stage["wall_ns"], 0)
                     self.assertIsNotNone(stage["cpu_ns"])
                 self.assertNotIn("prepare_float64_coordinates", stages)
@@ -189,10 +190,13 @@ class VariantTests(unittest.TestCase):
                     result = self.run_case(cfg, "at-limit")
                     self.assertEqual(result["codec_options"]["estimated_work_bytes"], required)
 
-    def test_actsd_requires_two_value_columns(self):
+    def test_actsd_joint_requires_two_value_columns(self):
         for columns in (['value_1'], ['value_1', 'value_2', 'value_3']):
             with self.subTest(columns=columns):
-                path = self.config('actsd-timestamp-f32', lambda c: c['input']['source'].update(columns=columns))
+                def configure(doc):
+                    doc['input']['source']['columns'] = columns
+                    doc['delivery'] = {'columns': 'joint'}
+                path = self.config('actsd-timestamp-f32', configure)
                 with self.assertRaisesRegex(ValueError, 'exactly two value columns'):
                     check(path)
 

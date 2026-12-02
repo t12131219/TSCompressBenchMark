@@ -11,6 +11,16 @@ def cpu_budget(requested=None):
     return budget
 
 
+def thread_parameter(selection):
+    if selection in {'39', '81', '82'}:
+        return 'threads'
+    if selection == '40':
+        return 'workers'
+    if selection in {'31', '42', '44', '45', '46', '47'}:
+        return 'native_threads'
+    return None
+
+
 def configure(document):
     execution = document.get("execution", {})
     if not isinstance(execution, dict) or execution.keys() - {"cpu_budget", "native_threads", "backend", "external_workers", "layout_simd"}:
@@ -21,16 +31,12 @@ def configure(document):
         threads = execution["native_threads"]
         if type(threads) is not int or threads < 1:
             raise ValueError("execution.native_threads must be a positive integer")
-        key = "threads" if selection in {"81", "82"} else "native_threads"
-        if selection in {"39", "40"}:
-            key, value = ("threads", threads) if selection == "39" else ("workers", threads - 1)
+        key = thread_parameter(selection)
+        if key is not None:
+            value = threads - 1 if selection == '40' else threads
             if key in params and params[key] != value:
                 raise ValueError(f"execution.native_threads conflicts with params.{key}")
             params[key] = value
-        elif selection in {"31", "42", "44", "45", "46", "47", "81", "82"}:
-            if key in params and params[key] != threads:
-                raise ValueError(f"execution.native_threads conflicts with params.{key}")
-            params[key] = threads
         elif threads != 1:
             raise ValueError(f"selection {selection} does not expose native threading")
     if "backend" in execution and selection in {"9", "10", "14", "15", "31"}:

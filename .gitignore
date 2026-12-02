@@ -5,24 +5,55 @@
 /dist/
 /runtime/
 /toolchain/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+
+# Benchmark run outputs and logs
 /runs/*
 !/runs/.gitkeep
+*.log
 
-# Large benchmark datasets distributed separately
-/datasets/Forecast_TS/
-/datasets/codec-input-fixtures-v1/
-/datasets/codec-input-fixtures-v2/
-/datasets/codec-input-fixtures-v2-with-timestamp/
+# Datasets and reference paper collection
+/datasets/
+/时序压缩BenchMark/
 
-# Local project documentation
+# Local documentation and temporary files
 /docs/
 /docs_temp/
+/temp.txt
+*.tmp
+*.bak
+*.restored
 
-# Python and local development files
+# Python, test caches, and virtual environments
 __pycache__/
 *.py[cod]
+*$py.class
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
 /.venv/
+/venv/
+
+# IDE, editor, and OS files
 /.idea/
 /.vscode/
-/temp.txt
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

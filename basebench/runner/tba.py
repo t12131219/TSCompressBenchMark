@@ -179,7 +179,7 @@ def options(selection, params, values, rows, columns, timestamps):
 
 
 class Codec:
-    def __init__(self, root, selection):
+    def __init__(self, root, selection, layout_simd="auto"):
         self.kind = int(selection) - 86
         self.name = CODECS[selection]
         lib = library(root, "tsbenchmark-algorithms-native", "libtba_native.so")
@@ -201,7 +201,7 @@ class Codec:
             self._approximate = bind(lib, "tba_pbepla_approximate", [p, z, C.c_double, z,
                                      C.POINTER(C.c_uint), C.POINTER(i), *tail])
         else:
-            self.layout = Layout(root)
+            self.layout = Layout(root, layout_simd)
             self._encode = bind(lib, "tba_actsd_encode_ex", [p, p, p, z, p, p, *tail])
             self._inspect = bind(lib, "tba_actsd_inspect", [p, z, C.POINTER(z), *tail])
             self._decode_segment = bind(lib, "tba_actsd_decode_segment", [p, z, z, z, *tail])
@@ -352,7 +352,7 @@ class Codec:
             stages += (("actsd_split_values_and_time_axis", split, len(out.data), size, size),)
         else:
             values, axis = out.data, None
-        table, layout_stage = self.layout.convert(values, columns, rows, 4)
+        table, layout_stage = self.layout.convert(values, rows, columns, 4, reverse=True)
         if layout_stage is not None:
             values, copied = measure(C.string_at, table, value_bytes)
             stages += (("restore_pair_lane_layout", *layout_stage),

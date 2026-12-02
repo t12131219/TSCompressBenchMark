@@ -52,6 +52,11 @@ def acd_pair_quality(values, restored, dtype):
             "nonfinite_pairs": nonfinite, "max_abs_error": maximum, "rmse": rmse}
 
 
+def check_pair_padding(params):
+    if params['pair_layout'] in ('concat', 'concat-int') and params.get('pair_bits') == 64:
+        raise ValueError('ACD concat with pair_bits=64 discards the first lane; use a smaller pair_bits or supply complete pairs')
+
+
 def options(selection, params, dtype, values, rows, columns=1, *, raw_bytes=False):
     if selection == "79":
         layout = params.get("pair_layout")

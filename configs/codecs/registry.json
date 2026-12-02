@@ -5,6 +5,11 @@
   "selections": [
     {
       "id": "1",
+      "family": {"group": "predictive", "subgroup": "elf"},
+      "family_diff": "可逆地擦除浮点数的部分尾数位后做 XOR，并为需要恢复的值单独记录擦除参数。",
+      "domain": "time-series",
+      "mechanism": ["xor", "bit-erasure"],
+      "variants": {"elf-lifecycle": "examples/elf-lifecycle.json", "elf-transport-f64": "examples/elf-transport-f64.json"},
       "algorithm": "ELF",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -55,6 +60,11 @@
     },
     {
       "id": "2",
+      "family": {"group": "predictive", "subgroup": "elf"},
+      "family_diff": "在 ELF 的可逆擦除和 XOR 编码上复用上一次记录的擦除参数，减少重复参数的编码开销。",
+      "domain": "time-series",
+      "mechanism": ["xor", "bit-erasure"],
+      "variants": {"elf-plus-lifecycle": "examples/elf-plus-lifecycle.json", "elf-plus-transport-f64": "examples/elf-plus-transport-f64.json"},
       "algorithm": "Elf+",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -105,6 +115,11 @@
     },
     {
       "id": "3",
+      "family": {"group": "predictive", "subgroup": "elf"},
+      "family_diff": "对每个独立块建立擦除参数的 Huffman 码表并优化 XOR 零位分组，逐值输入时在块结束后输出。",
+      "domain": "time-series",
+      "mechanism": ["xor", "bit-erasure"],
+      "variants": {"elf-star-lifecycle": "examples/elf-star-lifecycle.json"},
       "algorithm": "Elf*",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -142,6 +157,11 @@
     },
     {
       "id": "4",
+      "family": {"group": "predictive", "subgroup": "elf"},
+      "family_diff": "将学得的擦除参数码表和 XOR 零位分组保留到后续块，并支持 float64 逐值输出压缩片段。",
+      "domain": "time-series",
+      "mechanism": ["xor", "bit-erasure"],
+      "variants": {"self-star-lifecycle": "examples/self-star-lifecycle.json", "selfstar-transport-f64": "examples/selfstar-transport-f64.json"},
       "algorithm": "SElf*",
       "project": "elf-selfstar-native",
       "native_target": "selfstar_c",
@@ -193,6 +213,10 @@
     },
     {
       "id": "5",
+      "family": {"group": "predictive", "subgroup": "chimp"},
+      "family_diff": "以前一个值作为 XOR 参考，按有效位范围编码差异。",
+      "domain": "time-series",
+      "mechanism": ["xor"],
       "algorithm": "Chimp",
       "project": "chimp-native-v2",
       "native_target": "basebench_chimp",
@@ -229,6 +253,11 @@
     },
     {
       "id": "6",
+      "family": {"group": "predictive", "subgroup": "chimp"},
+      "family_diff": "从历史窗口选择 XOR 参考值，允许引用前一个值之外的历史值。",
+      "domain": "time-series",
+      "mechanism": ["xor"],
+      "variants": {"chimpn-lifecycle": "examples/chimpn-lifecycle.json"},
       "algorithm": "ChimpN",
       "project": "chimp-native-v2",
       "native_target": "basebench_chimp",
@@ -265,6 +294,10 @@
     },
     {
       "id": "7",
+      "family": {"group": "predictive", "subgroup": "gorilla"},
+      "family_diff": "使用 Prometheus XORChunk 联合编码毫秒时间戳和 float64 数值，支持时间定位及追加。",
+      "domain": "time-series",
+      "mechanism": ["xor", "timestamp-delta"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -317,6 +350,10 @@
     },
     {
       "id": "8",
+      "family": {"group": "predictive", "subgroup": "gorilla"},
+      "family_diff": "使用 Prometheus XOR2Chunk 联合编码毫秒时间戳和 float64 数值，并可在同一块内保存独立的起始时间轴。",
+      "domain": "time-series",
+      "mechanism": ["xor", "timestamp-delta"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -370,6 +407,10 @@
     },
     {
       "id": "9",
+      "family": {"group": "numeric-coding", "subgroup": "alp"},
+      "family_diff": "自动在 ALP 十进制缩放和 ALP-RD 路径之间选择浮点向量表示。",
+      "domain": "numeric",
+      "mechanism": ["numeric-conversion", "bit-pack"],
       "algorithm": "ALP（Auto）",
       "project": "alp-native",
       "native_target": "alp_native",
@@ -410,6 +451,10 @@
     },
     {
       "id": "10",
+      "family": {"group": "numeric-coding", "subgroup": "alp"},
+      "family_diff": "固定使用 ALP-RD 对浮点位模式分段并打包，不进行 ALP 十进制缩放选择。",
+      "domain": "numeric",
+      "mechanism": ["numeric-conversion", "bit-pack"],
       "algorithm": "ALP-RD",
       "project": "alp-native",
       "native_target": "alp_native",
@@ -450,6 +495,10 @@
     },
     {
       "id": "11",
+      "family": {"group": "numeric-coding", "subgroup": "pcodec"},
+      "family_diff": "依据数值分布建模并进行熵编码，可通过不同入口比较独立压缩、字典和卷积预测等配置。",
+      "domain": "numeric",
+      "mechanism": ["numeric-model", "entropy"],
       "algorithm": "pcodec / pco",
       "project": "pcodec-native",
       "native_target": "pcodec_native",
@@ -519,6 +568,11 @@
     },
     {
       "id": "12",
+      "family": {"group": "numeric-coding", "subgroup": "serf"},
+      "family_diff": "对量化后的值应用 XOR 编码，并在块之间保留编解码状态。",
+      "domain": "time-series",
+      "mechanism": ["quantization", "xor"],
+      "variants": {"serf-xor-append-f64": "examples/serf-xor-append-f64.json"},
       "algorithm": "Serf-XOR",
       "project": "serf-xor-fixed",
       "native_target": "serf_xor_fixed",
@@ -546,6 +600,11 @@
     },
     {
       "id": "13",
+      "family": {"group": "numeric-coding", "subgroup": "serf"},
+      "family_diff": "使用 Serf-Qt 量化编码，每个块独立初始化，无需沿用上一块的状态。",
+      "domain": "time-series",
+      "mechanism": ["quantization"],
+      "variants": {"serf-qt-append-f32": "examples/serf-qt-append-f32.json"},
       "algorithm": "Serf-Qt",
       "project": "serf-qt-fixed",
       "native_target": "serf_qt_fixed",
@@ -573,6 +632,10 @@
     },
     {
       "id": "14",
+      "family": {"group": "piecewise", "subgroup": "neats"},
+      "family_diff": "以分段非线性模型预测整数值，保存精确残差并支持单点和范围访问。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "residual"],
       "algorithm": "NeaTS",
       "project": "neats-native",
       "native_target": "nts_port",
@@ -633,6 +696,10 @@
     },
     {
       "id": "15",
+      "family": {"group": "piecewise", "subgroup": "leats"},
+      "family_diff": "以分段线性模型预测整数值，保存精确残差并支持单点访问。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "residual"],
       "algorithm": "LeaTS",
       "project": "neats-native",
       "native_target": "nts_port",
@@ -690,6 +757,10 @@
     },
     {
       "id": "16",
+      "family": {"group": "predictive", "subgroup": "fpc"},
+      "family_diff": "使用两个预测器估计 float64 位模式，编码所选预测结果与实际值的 XOR 差异。",
+      "domain": "time-series",
+      "mechanism": ["prediction", "xor"],
       "algorithm": "FPC (Burtscher 1.1)",
       "project": "fpc-burtscher",
       "native_target": "fpc_adapter",
@@ -716,6 +787,10 @@
     },
     {
       "id": "17",
+      "family": {"group": "predictive", "subgroup": "tsxor"},
+      "family_diff": "用历史窗口中的参考值做 XOR，可通过在线入口逐行追加带时间戳的数据。",
+      "domain": "time-series",
+      "mechanism": ["xor", "history-reference"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -774,6 +849,10 @@
     },
     {
       "id": "18",
+      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family_diff": "用 Delta 预测生成残差，再做位打包和游程编码，并提供查询操作。",
+      "domain": "time-series",
+      "mechanism": ["prediction", "bit-pack"],
       "algorithm": "Sprintz-Delta",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -839,6 +918,10 @@
     },
     {
       "id": "19",
+      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family_diff": "用 FIRE 自适应预测生成残差，再做位打包和游程编码，并提供查询操作。",
+      "domain": "time-series",
+      "mechanism": ["prediction", "bit-pack"],
       "algorithm": "Sprintz-FIRE",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -904,6 +987,10 @@
     },
     {
       "id": "20",
+      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family_diff": "对 Delta 预测产生的 Sprintz 游程编码载荷再应用 Huff0 编码。",
+      "domain": "time-series",
+      "mechanism": ["prediction", "bit-pack", "huffman"],
       "algorithm": "Sprintz-Delta-Huffman",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -953,6 +1040,10 @@
     },
     {
       "id": "21",
+      "family": {"group": "predictive", "subgroup": "sprintz"},
+      "family_diff": "对 FIRE 预测产生的 Sprintz 游程编码载荷再应用 Huff0 编码。",
+      "domain": "time-series",
+      "mechanism": ["prediction", "bit-pack", "huffman"],
       "algorithm": "Sprintz-FIRE-Huffman",
       "project": "Sprintz-family",
       "native_target": "repaired_codec",
@@ -1002,6 +1093,10 @@
     },
     {
       "id": "28",
+      "family": {"group": "byte-general", "subgroup": "fse"},
+      "family_diff": "使用有限状态熵编码，提供编码表训练及独立的 16 位符号操作。",
+      "domain": "bytes",
+      "mechanism": ["entropy", "finite-state"],
       "algorithm": "FSE",
       "project": "FiniteStateEntropy",
       "native_target": "entropy_reference",
@@ -1071,6 +1166,10 @@
     },
     {
       "id": "29",
+      "family": {"group": "byte-general", "subgroup": "huffman"},
+      "family_diff": "使用 Huff0 对字节符号进行 Huffman 编码，提供单流、四流及编码表训练操作。",
+      "domain": "bytes",
+      "mechanism": ["entropy", "huffman"],
       "algorithm": "Huff0 / Huff (HUF)",
       "project": "FiniteStateEntropy",
       "native_target": "entropy_reference",
@@ -1135,6 +1234,10 @@
     },
     {
       "id": "30",
+      "family": {"group": "byte-general", "subgroup": "huffman"},
+      "family_diff": "使用 ZLIBH 对独立块进行 Huffman 编解码。",
+      "domain": "bytes",
+      "mechanism": ["entropy", "huffman"],
       "algorithm": "ZLIBH",
       "project": "FiniteStateEntropy",
       "native_target": "entropy_reference",
@@ -1170,6 +1273,11 @@
     },
     {
       "id": "31",
+      "family": {"group": "transform", "subgroup": "zfp"},
+      "family_diff": "对数值数组进行块变换和位平面编码，可在可逆、固定码率、固定精度及绝对误差容限等模式之间选择。",
+      "domain": "numeric",
+      "mechanism": ["block-transform", "bit-plane"],
+      "variants": {"zfp-rate-f32": "examples/zfp-rate-f32.json", "zfp-accuracy-f64": "examples/zfp-accuracy-f64.json", "zfp-expert-f64": "examples/zfp-expert-f64.json", "zfp-array-f64": "examples/zfp-array-f64.json"},
       "algorithm": "ZFP",
       "project": "zfp-native",
       "native_target": "zfp_native_c",
@@ -1237,6 +1345,11 @@
     },
     {
       "id": "32",
+      "family": {"group": "byte-general", "subgroup": "brotli"},
+      "family_diff": "使用 Brotli 的 LZ 匹配编码，可比较分片输入和字典复用。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
+      "variants": {"brotli-fragments": "examples/brotli-fragments.json"},
       "algorithm": "Brotli",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1310,6 +1423,11 @@
     },
     {
       "id": "33",
+      "family": {"group": "byte-general", "subgroup": "bzip2"},
+      "family_diff": "先做 Burrows–Wheeler 变换再进行熵编码，提供块和流式操作。",
+      "domain": "bytes",
+      "mechanism": ["bwt", "entropy"],
+      "variants": {"bzip2-stream": "examples/bzip2-stream.json"},
       "algorithm": "Bzip2",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1363,6 +1481,10 @@
     },
     {
       "id": "34",
+      "family": {"group": "byte-general", "subgroup": "deflate"},
+      "family_diff": "通过 libdeflate 对独立块应用 LZ77 匹配和 Huffman 编码，可选 zlib 或 gzip 封装。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
       "algorithm": "DEFLATE（libdeflate）",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1410,6 +1532,11 @@
     },
     {
       "id": "35",
+      "family": {"group": "byte-general", "subgroup": "lz4"},
+      "family_diff": "提供快速块、高压缩块和帧操作，并可在连续块之间沿用匹配历史。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
+      "variants": {"lz4-continuation": "examples/lz4-continuation.json"},
       "algorithm": "LZ4",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1509,6 +1636,10 @@
     },
     {
       "id": "36",
+      "family": {"group": "byte-general", "subgroup": "lzsse"},
+      "family_diff": "使用 LZSSE2 对独立块做最优解析，最短匹配长度为 3 字节。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
       "algorithm": "LZSSE2",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1549,6 +1680,10 @@
     },
     {
       "id": "37",
+      "family": {"group": "byte-general", "subgroup": "lzsse"},
+      "family_diff": "使用 LZSSE8 对独立块做 LZ 匹配，最短匹配长度为 4 字节，并提供快速块操作。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
       "algorithm": "LZSSE8",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1593,6 +1728,10 @@
     },
     {
       "id": "38",
+      "family": {"group": "byte-general", "subgroup": "snappy"},
+      "family_diff": "使用 Snappy 对独立块进行 LZ 匹配，可比较不同级别的块编码。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
       "algorithm": "Snappy",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1639,6 +1778,11 @@
     },
     {
       "id": "39",
+      "family": {"group": "byte-general", "subgroup": "lzma2"},
+      "family_diff": "使用 XZ 封装 LZMA2，可在压缩前串联过滤器，并支持多线程流式编码。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
+      "variants": {"xz-delta": "examples/xz-delta.json"},
       "algorithm": "XZ / LZMA2",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1719,6 +1863,11 @@
     },
     {
       "id": "40",
+      "family": {"group": "byte-general", "subgroup": "zstd"},
+      "family_diff": "使用 Zstandard 进行 LZ 匹配和熵编码，支持字典训练、字典复用和流式操作。",
+      "domain": "bytes",
+      "mechanism": ["lz-match"],
+      "variants": {"zstd-stream-dictionary": "examples/zstd-stream-dictionary.json", "zstd-bytes": "examples/zstd-bytes.json"},
       "algorithm": "Zstandard",
       "project": "lzbench-native",
       "native_target": "lzbench_native",
@@ -1800,6 +1949,10 @@
     },
     {
       "id": "41",
+      "family": {"group": "symbol-dictionary", "subgroup": "abba"},
+      "family_diff": "对标准化序列进行分段，再聚类片段的长度和增量以生成符号。",
+      "domain": "time-series",
+      "mechanism": ["symbolization", "codebook"],
       "algorithm": "ABBA",
       "project": "abba-family-native",
       "native_target": "abba_c",
@@ -1857,6 +2010,10 @@
     },
     {
       "id": "42",
+      "family": {"group": "symbol-dictionary", "subgroup": "abba"},
+      "family_diff": "在原始数值尺度上分段，以排序和聚合代替 ABBA 的片段聚类方式，并支持分区分段。",
+      "domain": "time-series",
+      "mechanism": ["symbolization", "codebook"],
       "algorithm": "fABBA",
       "project": "abba-family-native",
       "native_target": "abba_c",
@@ -1922,6 +2079,11 @@
     },
     {
       "id": "43",
+      "family": {"group": "symbol-dictionary", "subgroup": "abba"},
+      "family_diff": "对片段码本的中心进行量化，支持多序列训练和独立的符号字节压缩。",
+      "domain": "time-series",
+      "mechanism": ["symbolization", "codebook"],
+      "variants": {"qabba-symbol-zstd": "examples/qabba-symbol-zstd.json"},
       "algorithm": "QABBA",
       "project": "abba-family-native",
       "native_target": "abba_c",
@@ -2006,6 +2168,10 @@
     },
     {
       "id": "44",
+      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family_diff": "在原始数值尺度上按移除候选点引起的自相关变化评分。",
+      "domain": "time-series",
+      "mechanism": ["point-selection", "acf"],
       "algorithm": "CAMEO",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2043,6 +2209,10 @@
     },
     {
       "id": "45",
+      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family_diff": "将完整分组的均值作为评估序列，按移除候选点引起的自相关变化评分。",
+      "domain": "time-series",
+      "mechanism": ["point-selection", "acf"],
       "algorithm": "CAMEO-AGG",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2079,6 +2249,10 @@
     },
     {
       "id": "46",
+      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family_diff": "在原始数值尺度上评估自相关变化，并可并行计算候选点的评分。",
+      "domain": "time-series",
+      "mechanism": ["point-selection", "acf"],
       "algorithm": "CAMEO-FG",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2115,6 +2289,10 @@
     },
     {
       "id": "47",
+      "family": {"group": "point-selection", "subgroup": "cameo"},
+      "family_diff": "在完整分组的均值序列上评估自相关变化，并可并行计算候选点的评分。",
+      "domain": "time-series",
+      "mechanism": ["point-selection", "acf"],
       "algorithm": "CAMEO-FG-AGG",
       "project": "cameo-native",
       "native_target": "cameo_c",
@@ -2151,6 +2329,10 @@
     },
     {
       "id": "48",
+      "family": {"group": "point-selection", "subgroup": "vw"},
+      "family_diff": "以相邻三点形成的三角形面积衡量点的几何重要性。",
+      "domain": "time-series",
+      "mechanism": ["point-selection"],
       "algorithm": "VW",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2187,6 +2369,10 @@
     },
     {
       "id": "49",
+      "family": {"group": "point-selection", "subgroup": "pip"},
+      "family_diff": "以点到相邻保留点连线的垂直距离选择感知重要点。",
+      "domain": "time-series",
+      "mechanism": ["point-selection"],
       "algorithm": "PIP",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2223,6 +2409,10 @@
     },
     {
       "id": "50",
+      "family": {"group": "point-selection", "subgroup": "tp"},
+      "family_diff": "按序列的转折点选点，并增量更新工作序列的自相关量。",
+      "domain": "time-series",
+      "mechanism": ["point-selection"],
       "algorithm": "TP",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2259,6 +2449,10 @@
     },
     {
       "id": "51",
+      "family": {"group": "point-selection", "subgroup": "swab"},
+      "family_diff": "以线性拟合残差为依据，在滑动窗口内自底向上合并相邻段，也提供独立的自底向上操作。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "point-selection"],
       "algorithm": "SWAB",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2300,6 +2494,10 @@
     },
     {
       "id": "53",
+      "family": {"group": "transform", "subgroup": "cosine"},
+      "family_diff": "使用正交归一化的 DCT-II 表示整个窗口，并按比例去除末尾余弦系数。",
+      "domain": "time-series",
+      "mechanism": ["spectral-transform"],
       "algorithm": "DCT",
       "project": "cameo-other",
       "native_target": "cameo_other_c",
@@ -2337,6 +2535,10 @@
     },
     {
       "id": "52",
+      "family": {"group": "transform", "subgroup": "fourier"},
+      "family_diff": "通过傅里叶变换保留低频复数系数，并用逆变换重建序列。",
+      "domain": "time-series",
+      "mechanism": ["spectral-transform"],
       "algorithm": "DFT",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2384,6 +2586,10 @@
     },
     {
       "id": "54",
+      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family_diff": "使用 Haar 离散小波分解，并按各层细节系数的原有顺序保留前部系数。",
+      "domain": "time-series",
+      "mechanism": ["wavelet"],
       "algorithm": "DWT",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2433,6 +2639,10 @@
     },
     {
       "id": "55",
+      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family_diff": "使用 Haar 小波包分解，并按系数幅值选择保留项。",
+      "domain": "time-series",
+      "mechanism": ["wavelet"],
       "algorithm": "WaveletPacket",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2482,6 +2692,10 @@
     },
     {
       "id": "56",
+      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family_diff": "对 Haar 分解的细节系数应用硬阈值，保留超过阈值的系数幅值。",
+      "domain": "time-series",
+      "mechanism": ["wavelet"],
       "algorithm": "DWT-hard",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2531,6 +2745,10 @@
     },
     {
       "id": "57",
+      "family": {"group": "transform", "subgroup": "wavelet"},
+      "family_diff": "对 Haar 分解的细节系数应用软阈值，将保留的系数幅值向零收缩。",
+      "domain": "time-series",
+      "mechanism": ["wavelet"],
       "algorithm": "DWT-soft",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2580,6 +2798,10 @@
     },
     {
       "id": "58",
+      "family": {"group": "transform", "subgroup": "sine"},
+      "family_diff": "使用 DST-II 的正弦基表示序列，并可设置归一化方式。",
+      "domain": "time-series",
+      "mechanism": ["spectral-transform"],
       "algorithm": "DST-II",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2628,6 +2850,10 @@
     },
     {
       "id": "59",
+      "family": {"group": "transform", "subgroup": "hartley"},
+      "family_diff": "由傅里叶变换结果的实部减虚部得到 Hartley 系数，并保留对称频带。",
+      "domain": "time-series",
+      "mechanism": ["spectral-transform"],
       "algorithm": "Hartley",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2675,6 +2901,10 @@
     },
     {
       "id": "60",
+      "family": {"group": "piecewise", "subgroup": "pmc-mr"},
+      "family_diff": "使用误差参数拟合分段常数，并可在带时间轴的帧中原样保存时间戳。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -2737,6 +2967,11 @@
     },
     {
       "id": "61",
+      "family": {"group": "piecewise", "subgroup": "paa"},
+      "family_diff": "以每段的均值表示该段，可直接指定段数。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
+      "variants": {"paa-segments": "examples/paa-segments.json"},
       "algorithm": "PAA",
       "project": "timeseries-native",
       "native_target": "ts_c_core",
@@ -2780,6 +3015,10 @@
     },
     {
       "id": "62",
+      "family": {"group": "piecewise", "subgroup": "swing"},
+      "family_diff": "使用误差参数拟合分段直线，并可在保留的原始时间戳处求值。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -2842,6 +3081,11 @@
     },
     {
       "id": "63",
+      "family": {"group": "piecewise", "subgroup": "plr"},
+      "family_diff": "以固定交点逐步收紧分段直线的可行斜率范围，并提供流式输入操作。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
+      "variants": {"plr-63-stream": "examples/plr-63-stream.json"},
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -2895,6 +3139,11 @@
     },
     {
       "id": "64",
+      "family": {"group": "piecewise", "subgroup": "plr"},
+      "family_diff": "维护误差带上下边界的凸包来更新直线的可行范围，并提供流式输入操作。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
+      "variants": {"plr-64-stream": "examples/plr-64-stream.json"},
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -2948,6 +3197,10 @@
     },
     {
       "id": "65",
+      "family": {"group": "predictive", "subgroup": "adaptive-predictive"},
+      "family_diff": "以可指定随机种子的自适应模型预测数值，保存残差和最终模型供有损重建。",
+      "domain": "time-series",
+      "mechanism": ["prediction", "residual"],
       "algorithm": "APCA (Adaptive Predictive)",
       "project": "apca-native",
       "native_target": "apca_c",
@@ -2978,6 +3231,10 @@
     },
     {
       "id": "66",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "使用标准样条分段搜索，在变点代价下拟合各列共享的变点。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3013,6 +3270,10 @@
     },
     {
       "id": "67",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "使用可配置的 margin，根据候选前驱在各目标状态上的代价执行第一种剪枝。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP / pruning-v1",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3049,6 +3310,10 @@
     },
     {
       "id": "68",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "比较当前最小代价和候选前驱的评分，执行第二种剪枝。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP / pruning-v2",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3084,6 +3349,10 @@
     },
     {
       "id": "69",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "默认用初次样条拟合结果构造候选状态，再进行一次拟合。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP / iterated",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3120,6 +3389,10 @@
     },
     {
       "id": "70",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "在迭代拟合中使用带 margin 的第一种剪枝。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP / iterated-pruning-v1",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3157,6 +3430,10 @@
     },
     {
       "id": "71",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "在迭代拟合中使用基于候选前驱评分的第二种剪枝。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP / iterated-pruning-v2",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3193,6 +3470,10 @@
     },
     {
       "id": "72",
+      "family": {"group": "piecewise", "subgroup": "splineop"},
+      "family_diff": "按指定的变点数拟合样条，各列共用这些变点。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model", "spline"],
       "algorithm": "SplineOP / constrained",
       "project": "splineop-native",
       "native_target": "splineop_c",
@@ -3228,6 +3509,10 @@
     },
     {
       "id": "73",
+      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family_diff": "在系数预算下用动态规划搜索分段位置和各段的拟合次数。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3283,6 +3568,10 @@
     },
     {
       "id": "74",
+      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family_diff": "先自顶向下拟合线性段，再尝试拆分线性段以降低误差。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3331,6 +3620,10 @@
     },
     {
       "id": "75",
+      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family_diff": "从常数段开始自顶向下搜索分段和拟合次数，再尝试拆分线性段以降低误差。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3379,6 +3672,10 @@
     },
     {
       "id": "76",
+      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family_diff": "从指定最低次数的拟合段开始，在系数预算内以自顶向下的贪心策略选择拆分或提高拟合次数。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3433,6 +3730,10 @@
     },
     {
       "id": "77",
+      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family_diff": "自顶向下选择拟合误差最大的常数段进行拆分，各段保持常数拟合。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3481,6 +3782,10 @@
     },
     {
       "id": "78",
+      "family": {"group": "piecewise", "subgroup": "piecewise-linear-fit"},
+      "family_diff": "自顶向下选择拟合误差最大的线性段进行拆分，各段保持线性拟合。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3535,6 +3840,11 @@
     },
     {
       "id": "79",
+      "family": {"group": "numeric-coding", "subgroup": "acd"},
+      "family_diff": "可直接编码单列 64 位数值，也可把两列映射到同一编码字，配对布局决定能否精确恢复。",
+      "domain": "numeric",
+      "mechanism": ["bit-pack"],
+      "variants": {"acd-float64": "examples/acd-float64.json", "acd-f32-pair": "examples/acd-f32-pair.json", "acd-packed-f32": "examples/acd-packed-f32.json"},
       "algorithm": "ACD",
       "project": "acd-native",
       "native_target": "acd_c",
@@ -3603,6 +3913,10 @@
     },
     {
       "id": "80",
+      "family": {"group": "symbol-dictionary", "subgroup": "corad"},
+      "family_diff": "从训练数据学习字典，用稀疏系数表示片段，并可启用跨列相关性建模。",
+      "domain": "time-series",
+      "mechanism": ["sparse-coding", "dictionary"],
       "algorithm": "CORAD",
       "project": "corad-native",
       "native_target": "corad_c",
@@ -3662,6 +3976,10 @@
     },
     {
       "id": "81",
+      "family": {"group": "transform", "subgroup": "hire"},
+      "family_diff": "对单列 float64 数据使用分层插值和残差量化，支持按层解码。",
+      "domain": "time-series",
+      "mechanism": ["hierarchical-interpolation", "residual", "quantization"],
       "algorithm": "HIRE",
       "project": "hire-native",
       "native_target": "hire_c",
@@ -3717,6 +4035,10 @@
     },
     {
       "id": "82",
+      "family": {"group": "transform", "subgroup": "hire"},
+      "family_diff": "将分层插值和残差量化扩展到多列 float64 数据，并保留按层解码操作。",
+      "domain": "time-series",
+      "mechanism": ["hierarchical-interpolation", "residual", "quantization"],
       "algorithm": "Multivariate HIRE",
       "project": "hire-native",
       "native_target": "hire_c",
@@ -3772,6 +4094,10 @@
     },
     {
       "id": "83",
+      "family": {"group": "piecewise", "subgroup": "mix-piece"},
+      "family_diff": "比较起点向上和向下量化所得到的线段，并进一步合并斜率区间相交的单独线段。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3824,6 +4150,10 @@
     },
     {
       "id": "84",
+      "family": {"group": "piecewise", "subgroup": "sim-piece"},
+      "family_diff": "使用就近量化的起点构造线段，按相同的量化起点和相交的斜率区间分组。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
       "time_delivery": {
         "default": "auto",
         "modes": [
@@ -3876,6 +4206,11 @@
     },
     {
       "id": "85",
+      "family": {"group": "symbol-dictionary", "subgroup": "titchy"},
+      "family_diff": "在无损编码时自适应更新字典，提供分包流式传输和基于索引的查询操作。",
+      "domain": "time-series",
+      "mechanism": ["adaptive-dictionary"],
+      "variants": {"titchy-stream-u64": "examples/titchy-stream-u64.json", "titchy-stream-raw-bytes": "examples/titchy-stream-raw-bytes.json"},
       "algorithm": "Titchy",
       "project": "titchy-native",
       "native_target": "titchy_c",
@@ -3960,6 +4295,10 @@
     },
     {
       "id": "86",
+      "family": {"group": "predictive", "subgroup": "kangaroo"},
+      "family_diff": "从可配置的历史窗口查找 float64 参考值，可选择快速或紧凑查找并启用尾数位擦除。",
+      "domain": "time-series",
+      "mechanism": ["history-reference", "xor"],
       "algorithm": "Kangaroo",
       "project": "tsbenchmark-algorithms-native",
       "native_target": "tba_native",
@@ -3999,6 +4338,11 @@
     },
     {
       "id": "87",
+      "family": {"group": "piecewise", "subgroup": "pbepla-rr"},
+      "family_diff": "对分段线性模型的残差逐层拟合并降低分辨率，可提取帧前缀以选择恢复误差界。",
+      "domain": "time-series",
+      "mechanism": ["piecewise-model"],
+      "variants": {"pbepla-stream": "examples/pbepla-stream.json", "pbepla-prefix-approximate": "examples/pbepla-prefix-approximate.json"},
       "algorithm": "PBEPLA-RR",
       "project": "tsbenchmark-algorithms-native",
       "native_target": "tba_native",
@@ -4059,6 +4403,10 @@
     },
     {
       "id": "88",
+      "family": {"group": "numeric-coding", "subgroup": "actsd"},
+      "family_diff": "联合映射两列 float32 坐标并分段编码，可另存毫秒时间轴并单独解码指定段。",
+      "domain": "time-series",
+      "mechanism": ["coordinate-mapping"],
       "time_delivery": {
         "default": "auto",
         "modes": [

@@ -188,7 +188,7 @@ class ConversionStages(unittest.TestCase):
             for name, source, output in [('input_select_column', 256, 64), ('input_impute', 64, 64),
                                          ('input_time_axis_add_synthetic', 0, 64)]:
                 stage = stages[name]
-                self.assertEqual(stage['scope'], 'input_transform')
+                self.assertEqual(stage['scope'], 'framework_layout' if name == 'input_select_column' else 'input_transform')
                 self.assertEqual((stage['direction'], stage['calls'], stage['reused_by']),
                                  ('forward', 1, 'all_repetitions'))
                 self.assertEqual((stage['input_bytes'], stage['output_bytes']), (source, output))
@@ -203,7 +203,7 @@ class ConversionStages(unittest.TestCase):
                 with report.open(newline='') as stream:
                     row, = (r for r in csv.DictReader(stream) if r['name'] == 'input_impute')
                 self.assertEqual(row['filled_value_bytes'], '8')
-            self.assertEqual(stages['input_select_column']['allocated_bytes'], 192)
+            self.assertEqual(stages['input_select_column']['allocated_bytes'], 128)
             self.assertEqual(stages['input_time_axis_add_synthetic']['temporary_peak_bytes'], 128)
             restored = recover(ROOT, root / 'run', root / 'restored.bin')
             axis = Path(restored['time_axis_output']).read_bytes()

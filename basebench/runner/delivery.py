@@ -39,11 +39,16 @@ class Layout:
                               [(observation.wall_ns, observation.cpu_ns,
                                 count if input_bytes is None else input_bytes, count, count)],
                               copied_bytes=count, in_place=False)
-        stage.update(scope='framework_layout', backend='avx2' if vector else 'scalar',
-                     vector_bytes=vector, scalar_bytes=count - vector)
-        stage['samples'][0].update(vector_bytes=vector, scalar_bytes=count - vector,
-                                   backend=stage['backend'])
+        Layout.annotate(stage, [vector])
         return stage
+
+    @staticmethod
+    def annotate(stage, vectors):
+        stage.update(scope='framework_layout', in_place=False)
+        for sample, vector in zip(stage['samples'], vectors, strict=True):
+            sample.update(vector_bytes=vector, scalar_bytes=sample['output_bytes'] - vector,
+                          backend='avx2' if vector else 'scalar')
+        stage.update({key: stage['samples'][-1][key] for key in ('vector_bytes', 'scalar_bytes', 'backend')})
 
     def split(self, raw, rows, widths, *, direction='forward'):
         if len(widths) == 1:
@@ -125,6 +130,7 @@ class Plan:
                 'load_ns': load_ns, 'provenance': p.provenance,
                 'time_mode': 'tv' if p.time_axis is not None else 'only-v',
                 'time_delivery': 'T+ST+V' if p.start_axis is not None else 'T+V' if p.time_axis is not None else 'V',
+                'time_mode_requested': self.document.get('delivery', {}).get('time_mode', 'auto'),
                 'time_mode_origin': 'framework-axis' if self.shared_axis is not None else first['time_mode_origin'],
                 'time_axis': p.time_axis is not None, 'time_axis_bytes': len(p.time_axis or b''),
                 'value_bytes': sum(map(len, p.value_buffers)),
@@ -141,7 +147,7 @@ class Plan:
 
 
 def describe_selection(selection):
-    from .execute import BYTE_SELECTIONS, NATIVE_MULTICOLUMN
+    from .execute import BYTE_SELECTIONS, DUAL_TIME_SELECTIONS, NATIVE_MULTICOLUMN
 
     if selection == '88':
         joint = 'native-pair'
@@ -151,21 +157,49 @@ def describe_selection(selection):
                  'configured-row-major-serialization' if selection in BYTE_SELECTIONS else
                  'configured-pair-layout' if selection == '79' else None)
         single = 'native-entry'
-    return {'single_column': single, 'joint_columns': joint, 'separate_columns': 'framework-using-codec-entries',
+    modes = {'single_column': single, 'joint_columns': joint, 'separate_columns': 'framework-using-codec-entries',
             'external_parallelism': ['independent-column-groups', 'independent-row-blocks'], 'layout_simd': ['auto', 'scalar', 'avx2'],
             'table_frame': FORMAT}
+
+    if selection in DUAL_TIME_SELECTIONS:
+        if selection in ('7', '8', '17'):
+            entry = {'7': 'GOV1', '8': 'X2V1', '17': 'TSV1'}[selection]
+            origin = 'derived-value-stream'
+            limits = ('float64 values; at most 65535 rows per chunk; time-based seek and append require T+V'
+                      if selection != '17' else 'float64 values; block_timestamp and online operations require T+V')
+        else:
+            origin = 'existing-codec-operation'
+            if selection in ('60', '62'):
+                entry = 'TSF2'
+                limits = 'One float64 series at row coordinates; Swing requires at least two rows'
+            elif selection in ('63', '64') or 73 <= int(selection) <= 78:
+                entry = ('plr-model-v1 / PLRXY2' if selection in ('63', '64') else 'piecewise-model-v1 / PLX2')
+                limits = ('One float64 value series; uses row coordinates or preserves input.coordinate_column '
+                          '(a numeric float64 coordinate, not a timestamp)')
+            elif selection in ('83', '84'):
+                entry = 'ms_c_encode / ms_c_decode'
+                limits = 'One float64 series at row indices; model values must fit in float32/int32'
+            else:
+                entry = 'ACTS without a time field'
+                limits = 'Two float32 lanes per native call; auto partitions wider tables and zero-pads an unpaired lane'
+        modes.update(time_modes=['auto', 'tv', 'only-v'],
+                     only_v={'entry': entry, 'origin': origin, 'limitations': limits})
+    return modes
 
 
 def direct_info(doc, result):
     delivery = doc.get('delivery', {})
     execution = doc.get('execution', {})
-    if 'columns' not in delivery and not {'external_workers', 'layout_simd'} & execution.keys():
+    stages = result.get('performance', {}).get('stages', ())
+    layouts = [stage for stage in stages if stage['scope'] == 'framework_layout']
+    if not layouts and 'columns' not in delivery and not {'external_workers', 'layout_simd'} & execution.keys():
         return result
     result['column_delivery'] = {'origin': 'direct', 'requested': delivery.get('columns', 'auto')}
     result['execution'].update(external_workers=0, external_workers_observed=0,
                                external_workers_requested=execution.get('external_workers', 1),
                                layout_simd_requested=execution.get('layout_simd', 'auto'),
-                               layout_backends=[], layout_vector_bytes=0)
+                               layout_backends=sorted({stage['backend'] for stage in layouts}),
+                               layout_vector_bytes=sum(stage['vector_bytes'] for stage in layouts))
     return result
 
 
@@ -198,7 +232,7 @@ def _row_block(part, start, stop, indices):
 
 
 def plan(root, doc, prepared, check_prepared):
-    from .execute import BYTE_SELECTIONS, DUAL_TIME_SELECTIONS, NATIVE_MULTICOLUMN
+    from .execute import BYTE_SELECTIONS, DUAL_TIME_SELECTIONS, NATIVE_MULTICOLUMN, SPRINTZ_SELECTIONS, sprintz, word
 
     delivery = doc.get('delivery', {})
     execution = doc.get('execution', {})
@@ -208,39 +242,55 @@ def plan(root, doc, prepared, check_prepared):
     independent = delivery.get('independent_rows')
     if 'independent_rows' in delivery and (type(independent) is not int or independent < 1):
         raise ValueError('delivery.independent_rows must be a positive integer')
-    enabled = independent is not None or 'columns' in delivery or {'external_workers', 'layout_simd'} & execution.keys()
-    if not enabled:
-        return None
     selection = str(doc.get('selection', ''))
     rows, cols = prepared.shape
     raw_bytes = prepared.provenance.get('format') == 'bytes'
     if raw_bytes and (requested == 'separate' or independent is not None):
         raise SourceInputReject('raw bytes do not have table rows or value columns to partition')
-    layout = Layout(root, execution.get('layout_simd', 'auto'))
-    budget = parallel.cpu_budget(execution.get('cpu_budget'))
-    worker_request = execution.get('external_workers', 1)
-    workers_for(1, 1, worker_request, budget)
     parameters = doc.get('params', {})
+    acd_pair = selection == '79' and parameters.get('pair_layout') is not None
+    paired = selection == '88' or (acd_pair and requested != 'separate')
     byte_joint = selection in BYTE_SELECTIONS and parameters.get('serialization') == 'row-major'
-    pair_joint = selection == '79' and parameters.get('pair_layout') is not None
-    native_joint = selection in NATIVE_MULTICOLUMN or byte_joint or pair_joint
+    if paired:
+        limit = 2
+    elif selection in SPRINTZ_SELECTIONS:
+        if len(set(prepared.dtypes)) != 1 or prepared.dtypes[0] not in sprintz.WIDTHS:
+            raise SourceInputReject(f'{sprintz.CODECS[selection]} requires homogeneous uint8 or uint16 columns')
+        limit = sprintz.column_limit(prepared.dtypes[0], parameters, selection)
+    else:
+        limit = cols if selection in NATIVE_MULTICOLUMN or byte_joint else 1
+    native_shape = cols == 2 if paired else cols <= limit
+    if requested == 'joint' and not native_shape:
+        detail = ('exactly two value columns' if paired else f'at most {limit} value columns')
+        raise SourceInputReject(f'the requested shape does not have a joint codec entry (requires {detail})')
+    execution_options = 'external_workers' in execution or 'layout_simd' in execution
+    worker_request = execution.get('external_workers', 1)
+    if type(worker_request) is not int or worker_request < 1:
+        raise ValueError('external_workers must be a positive integer')
     shared = prepared.time_axis if selection not in DUAL_TIME_SELECTIONS else None
+    if independent is None and requested != 'separate' and native_shape and (
+            shared is None or not ('columns' in delivery or execution_options)):
+        return None
     if prepared.start_axis is not None and selection != '8':
         raise SourceInputReject('an independent start_time column requires Gorilla XOR2')
-    needs_groups = selection == '88' and cols != 2
-    if requested == 'joint' and (needs_groups or (cols > 1 and not native_joint)):
-        raise SourceInputReject('the requested shape does not have a joint codec entry')
-    if independent is None and requested != 'separate' and not needs_groups and shared is None and (cols == 1 or native_joint or raw_bytes):
-        return None
+    if acd_pair and requested == 'separate' and any(d not in ('int64', 'float64') for d in prepared.dtypes):
+        raise SourceInputReject('ACD separate delivery uses the single-column int64 or float64 entry; use columns=auto for float32 pair_layout')
+    if acd_pair and paired and cols % 2:
+        word.check_pair_padding(parameters)
+
+    layout = Layout(root, execution.get('layout_simd', 'auto'))
+    budget = parallel.cpu_budget(execution.get('cpu_budget'))
     if prepared.coordinate_axis is not None and cols != 1:
         raise SourceInputReject('a numeric coordinate column requires one value series')
 
     stages = []
     child = dict(doc)
     child.pop('delivery', None)
-    child['execution'] = {key: value for key, value in execution.items() if key not in {'external_workers', 'layout_simd'}}
+    child['execution'] = {key: value for key, value in execution.items() if key != 'external_workers'}
+    if acd_pair and not paired:
+        child['params'] = {key: value for key, value in parameters.items() if key not in {'pair_layout', 'pair_bits'}}
     child_input = replace(prepared, time_axis=None) if shared is not None else prepared
-    if (requested != 'separate' and not needs_groups and (cols == 1 or native_joint)) or cols == 1 and selection != '88':
+    if (requested != 'separate' and native_shape) or (cols == 1 and not paired):
         parts = [(tuple(range(cols)), child_input)]
     else:
         if isinstance(prepared.values, bytes):
@@ -249,18 +299,18 @@ def plan(root, doc, prepared, check_prepared):
                 stages.append(split)
         else:
             columns = prepared.values
-        if selection == '88':
-            step = 1 if requested == 'separate' else 2
-            indices = [tuple(range(i, min(i + step, cols))) for i in range(0, cols, step)]
+        step = 1 if requested == 'separate' else limit
+        if selection in SPRINTZ_SELECTIONS and requested == 'auto':
+            indices = sprintz.column_groups(cols, step, prepared.dtypes[0], parameters)
         else:
-            indices = [(i,) for i in range(cols)]
+            indices = [tuple(range(i, min(i + step, cols))) for i in range(0, cols, step)]
         parts = []
         for group in indices:
             ds = tuple(prepared.dtypes[i] for i in group)
             names = tuple(prepared.columns[i] for i in group)
             bands = tuple(columns[i] for i in group)
             missing = {key: tuple(items[i] for i in group) for key, items in prepared.missing.items()}
-            if selection == '88' and len(group) == 1:
+            if paired and len(group) == 1:
                 ds += (ds[0],)
                 names += ('__basebench_zero',)
                 bands += (bytes(len(bands[0])),)
@@ -270,7 +320,7 @@ def plan(root, doc, prepared, check_prepared):
             else:
                 values, joined = layout.join(bands, rows, tuple(WIDTH[d] for d in ds),
                                              direction='forward', name='table_prepare_native_group')
-                stages.append(joined)
+                stages.append(dict(joined, column_group=group))
             part = replace(child_input, values=values, dtypes=ds, shape=(rows, len(ds)), columns=names, missing=missing)
             parts.append((group, part))
 
@@ -297,8 +347,8 @@ def _encode_job(args):
 
 def _decode_job(args):
     from .execute import _decode_frame
-    root, child, frame, layers, target_epsilon = args
-    return os.getpid(), _decode_frame(root, child, frame, layers=layers, target_epsilon=target_epsilon)
+    root, child, frame, layers, target_epsilon, layout_simd = args
+    return os.getpid(), _decode_frame(root, child, frame, layers=layers, target_epsilon=target_epsilon, layout_simd=layout_simd)
 
 
 def _dispatch(workers, fn, args):
@@ -331,9 +381,16 @@ def run(root, output, plan, load_ns, input_stages, started):
             raise SourceInputReject('codec recovery row count differs from the required entire-table row count')
         directory.append({'columns': columns, 'offset': offset, 'length': len(packed), 'frame': child,
                           'native_threads': info['execution']['native_threads']})
-        part_metrics = {k: record[k] for k in ('payload_bytes', 'input_bytes', 'recovery_exact', 'max_abs_error', 'encode_ns_median', 'decode_ns_median')}
+        part_metrics = {k: record[k] for k in ('payload_bytes', 'recovery_exact', 'max_abs_error', 'encode_ns_median', 'decode_ns_median')}
+        part_metrics['input_bytes'] = (part.shape[0] * sum(WIDTH[plan.prepared.dtypes[i]] for i in columns) +
+                                       sum(len(axis or b'') for axis in (part.time_axis, part.start_axis, part.coordinate_axis)))
+        if 'encode_ns_total' in record['performance']:
+            part_metrics.update(repetitions=record['repetitions'], encode_ns_total=record['performance']['encode_ns_total'],
+                                decode_ns_total=record['performance']['decode_ns_total'])
         if 'codec_options' in record:
             part_metrics['codec_options'] = record['codec_options']
+        if 'native_queries' in record['performance']:
+            part_metrics['native_queries'] = record['performance']['native_queries']
         if plan.independent_rows is not None:
             directory[-1]['row_start'] = start
             part_metrics.update(row_start=start, rows=part.shape[0])
@@ -407,7 +464,7 @@ def recover(root, output, meta, frame, started, *, layers, target_epsilon, layou
             raise ValueError('invalid entire-table frame directory')
         seen.update(indices)
         jobs_in_block.append(len(jobs))
-        jobs.append((root, child, frame[offset:offset + length], layers, target_epsilon))
+        jobs.append((root, child, frame[offset:offset + length], layers, target_epsilon, layout.requested))
         offset += length
     axis_size = meta['shared_time_bytes']
     expected_columns = set(range(len(widths)))

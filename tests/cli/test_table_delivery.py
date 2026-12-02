@@ -61,7 +61,8 @@ class TableDeliveryTests(unittest.TestCase):
             source = work / 'table.csv'
             source.write_text('x,y,z\n' + ''.join(f'{i},{-i},{i // 4}\n' for i in range(65)))
             expected = b''.join(struct.pack('<3f', i, -i, i // 4) for i in range(65))
-            for mode in ('scalar', 'auto'):
+            modes = ('scalar', 'auto', 'avx2') if Layout(ROOT, 'auto').simd else ('scalar', 'auto')
+            for mode in modes:
                 case = work / mode
                 spec = work / f'{mode}.json'
                 spec.write_text(json.dumps({
@@ -86,6 +87,11 @@ class TableDeliveryTests(unittest.TestCase):
                 receipt = self.command('recover', '--run', saved, '--layout-simd', mode, '--output', out)
                 self.assertEqual(out.read_bytes(), expected)
                 self.assertEqual(receipt['columns'], ['x', 'y', 'z'])
+                for execution in (run['execution'], receipt['execution']):
+                    if mode == 'scalar':
+                        self.assertEqual(execution['layout_vector_bytes'], 0)
+                    elif mode == 'avx2':
+                        self.assertGreater(execution['layout_vector_bytes'], 0)
                 report = work / f'{mode}.csv'
                 self.command('report', '--run', case, '--stage-samples', '--output', report)
                 with report.open() as stream:
@@ -164,3 +170,73 @@ class TableDeliveryTests(unittest.TestCase):
                 result = self.command('recover', '--run', run, '--output', out)
                 self.assertEqual(out.read_bytes(), words)
                 self.assertEqual(Path(result['time_axis_output']).read_bytes(), struct.pack(f'<{len(ticks)}q', *ticks))
+
+    def test_default_auto_partitions_and_recovers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            for selection, dtype, fmt, cols, width, params in (
+                (1, 'float32', 'f', 3, 1, {}),
+                (88, 'float32', 'f', 1, 2, {}),
+                (88, 'float32', 'f', 3, 2, {}),
+                (79, 'float32', 'f', 1, 2, {'pair_layout': 'morton'}),
+                (79, 'float32', 'f', 3, 2, {'pair_layout': 'concat'}),
+                (79, 'int64', 'q', 3, 2, {'pair_layout': 'concat-int'}),
+                *((n, 'uint8', 'B', 129, 128, {}) for n in range(18, 22)),
+                (18, 'uint16', 'H', 5, 2, {'path': 'lowdim'}),
+                (19, 'uint8', 'B', 6, 4, {'path': 'lowdim'}),
+                (18, 'uint8', 'B', 130, 125, {'native_query': True}),
+            ):
+                with self.subTest(selection=selection, columns=cols, params=params):
+                    tag = f'{selection}-{dtype}-{cols}'
+                    source = work / f'{tag}.csv'
+                    names = [f'c{i}' for i in range(cols)]
+                    rows = [[(r * 7 + c * 3) % 251 for c in range(cols)] for r in range(17)]
+                    source.write_text(','.join(names) + '\n' + ''.join(','.join(map(str, row)) + '\n' for row in rows))
+                    expected = b''.join(struct.pack(f'<{cols}{fmt}', *row) for row in rows)
+                    config = work / f'{tag}.json'
+                    doc = {'selection': selection, 'params': params, 'repetitions': 1,
+                           'input': {'source': {'path': str(source), 'format': 'csv', 'dtype': dtype, 'header': True}}}
+                    config.write_text(json.dumps(doc))
+                    groups = [list(range(i, min(i + width, cols))) for i in range(0, cols, width)]
+                    self.assertEqual(self.command('check', '--config', config)['column_delivery']['groups'], groups)
+                    run = work / tag
+                    record = self.command('run', '--config', config, '--output', run)
+                    self.assertEqual(record['input_bytes'], len(expected))
+                    self.assertEqual(sum(group['input_bytes'] for group in record['column_groups']), len(expected))
+                    self.assertEqual(record['column_delivery']['groups'], groups)
+                    if params.get('native_query'):
+                        self.assertTrue(all(group['native_queries']['samples'] for group in record['column_groups']))
+                    source.unlink()
+                    out = work / f'{tag}.bin'
+                    recovered = self.command('recover', '--run', run, '--output', out)
+                    self.assertEqual(recovered['columns'], names)
+                    self.assertEqual(out.read_bytes(), expected)
+                    doc['delivery'] = {'columns': 'joint'}
+                    source.write_text(','.join(names) + '\n' + ','.join(map(str, rows[0])) + '\n')
+                    config.write_text(json.dumps(doc))
+                    failure = subprocess.run([ROOT / 'bin/basebench', 'check', '--config', config],
+                                             text=True, capture_output=True)
+                    self.assertNotEqual(failure.returncode, 0)
+                    self.assertIn('does not have a joint codec entry', failure.stderr)
+
+    def test_acd_separate_uses_word_entry_and_padding_rejects_discarded_lane(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source = work / 'values.csv'
+            source.write_text('x,y\n-100,33\n200,-44\n')
+            config = work / 'config.json'
+            doc = {'selection': 79, 'repetitions': 1, 'params': {'pair_layout': 'concat-int', 'pair_bits': 64},
+                   'input': {'source': {'path': str(source), 'format': 'csv', 'header': True, 'dtype': 'int64', 'columns': ['x']}}}
+            config.write_text(json.dumps(doc))
+            failure = subprocess.run([ROOT / 'bin/basebench', 'check', '--config', config], text=True, capture_output=True)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertIn('discards the first lane', failure.stderr)
+            doc['delivery'] = {'columns': 'separate'}
+            doc['input']['source']['columns'].append('y')
+            config.write_text(json.dumps(doc))
+            run = work / 'run'
+            record = self.command('run', '--config', config, '--output', run)
+            self.assertEqual(record['column_delivery']['groups'], [[0], [1]])
+            out = work / 'values.bin'
+            self.command('recover', '--run', run, '--output', out)
+            self.assertEqual(out.read_bytes(), struct.pack('<4q', -100, 33, 200, -44))

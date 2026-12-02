@@ -10,12 +10,12 @@ from ..inputs.assessment import SourceInputReject, read_artifact
 from ..inputs.typed_input import WIDTH, impute, load, select_column, select_coordinate_column, time_operation
 from ..metrics.stages import adapter_stage, codec_observations, input_preparation_stages
 from . import delivery as table_delivery, parallel
-from .elf import block_values_max as elf_block_values_max, encode as elf_encode, decode as elf_decode, validate_values as validate_elf_values, Transport
-from .chimp import validate_values as validate_chimp_values, encode_column as chimp_encode_column, decode_column as chimp_decode_column
+from .elf import _api as elf_api, block_values_max as elf_block_values_max, encode as elf_encode, decode as elf_decode, validate_values as validate_elf_values, Transport
+from .chimp import _api as chimp_api, validate_values as validate_chimp_values, encode_column as chimp_encode_column, decode_column as chimp_decode_column
 from . import gorilla
 from . import lzbench, lz4_continuation, lzbench_extended
 from .native import Timing, measure, int_option, float_option
-from .table import Layout
+from .table import Layout, LayoutTiming
 from . import entropy
 from . import alp
 from . import pcodec
@@ -148,8 +148,31 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
         bit_patterns = FLOAT_DTYPES
     else:
         bit_patterns = (tba.BIT_PATTERN_DTYPES.get(selection),)
+    layout_simd = doc.get('execution', {}).get('layout_simd', 'auto')
+    layout_root = project_root or Path(__file__).resolve().parents[2]
+    layout = Layout(layout_root, layout_simd) if coordinate_column is not None or layout_simd != 'auto' else None
+
     def observe_transform(operation, before, options):
-        if operation is select_column and (not isinstance(before.values, bytes) or before.shape[1] == 1):
+        nonlocal layout
+        if operation is select_column:
+            if not isinstance(before.values, bytes) or before.shape[1] == 1 or options not in before.columns:
+                return operation(before, options)
+            if layout is None:
+                layout = Layout(layout_root, layout_simd)
+            widths = tuple(WIDTH[d] for d in before.dtypes)
+            index = before.columns.index(options)
+            (values, vector), timing = layout.extract_column(before.values, before.shape[0], sum(widths),
+                                                              widths[index], sum(widths[:index]))
+            if input_stages is not None:
+                size = len(values)
+                stage = adapter_stage('input_select_column', 'forward',
+                                      [(timing.wall_ns, timing.cpu_ns, len(before.values), size, 2 * size)],
+                                      copied_bytes=2 * size, in_place=False)
+                Layout.annotate(stage, [vector])
+                stage.update(measurement='once_per_window', reused_by='all_repetitions')
+                input_stages.append(stage)
+            return select_column(before, options, values=values)
+        if input_stages is None:
             return operation(before, options)
         after, timing = measure(operation, before, options)
         if operation is time_operation:
@@ -171,20 +194,13 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
         else:
             source = sum(map(len, before.value_buffers))
             result = sum(map(len, after.value_buffers))
-            if operation is impute:
-                name = "input_impute"
-                retained = peak = 0
-                for original, filled in zip(before.value_buffers, after.value_buffers, strict=True):
-                    if filled is not original:
-                        # The working buffer and its immutable result overlap until the copy finishes.
-                        peak = max(peak, retained + 2 * len(filled))
-                        retained += len(filled)
-                copied = allocated = 2 * retained
-            else:
-                name = "input_select_column"
-                # Strided byte extraction uses one temporary slice at a time.
-                copied = allocated = result * 3
-                peak = 2 * result
+            name = "input_impute"
+            retained = peak = 0
+            for original, filled in zip(before.value_buffers, after.value_buffers, strict=True):
+                if filled is not original:
+                    peak = max(peak, retained + 2 * len(filled))
+                    retained += len(filled)
+            copied = allocated = 2 * retained
         stage = adapter_stage(name, "forward",
                               [(timing.wall_ns, timing.cpu_ns, source, result, allocated, peak)],
                               copied_bytes=copied, in_place=False)
@@ -245,7 +261,7 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
     if actsd_csv and (typed_config.get("impute") or typed_config.get("missing_policy", "preserve") not in ("preserve", "raw")):
         raise ValueError("ACTSD CSV missing coordinates are handled by params.missing")
     prepared = load(typed_config, apply_operations=True, need_masks=True, bit_pattern_dtypes=bit_patterns,
-                    apply_transform=observe_transform if input_stages is not None else None,
+                    apply_transform=observe_transform,
                     read_window=observe_byte_window if input_stages is not None and byte_window else None,
                     observe_npy=observe_npy if input_stages is not None else None,
                     actsd_csv_policy=missing, allow_empty=selection in ELF_MODES.keys() | CHIMP_MODES.keys() | GORILLA_SELECTIONS | PCODEC_SELECTIONS | {"86", "88"},
@@ -253,21 +269,23 @@ def load_window(doc, typed_config, *, project_root=None, input_stages=None):
     if actsd_csv and set(prepared.dtypes) == {"float32"}:
         prepared = tba.prepare_actsd_csv(project_root or Path(__file__).resolve().parents[2],
                                         prepared, missing, input_stages, typed_config.get("retain_missing_mask", False))
-    load_ns = time.perf_counter_ns() - started
     if coordinate_column is not None:
-        layout = Layout(project_root or Path(__file__).resolve().parents[2])
+        prepared = _time_delivery(doc, prepared)
 
         def split(raw, rows, x):
-            pair, timing = measure(layout.split_piecewise_columns, raw, rows, x)
+            (pair, vector), timing = measure(layout.split_piecewise_columns, raw, rows, x)
             if input_stages is not None:
                 size = len(raw)
                 name = "split_plr_columns" if selection in models.PLR_SELECTIONS else "split_piecewise_columns"
-                input_stages.append(adapter_stage(name, "forward",
-                    [(timing.wall_ns, timing.cpu_ns, size, size, 2 * size)], copied_bytes=2 * size, in_place=False))
+                stage = adapter_stage(name, "forward",
+                    [(timing.wall_ns, timing.cpu_ns, size, size, 2 * size)], copied_bytes=2 * size, in_place=False)
+                Layout.annotate(stage, [vector])
+                stage.update(measurement='once_per_window', reused_by='all_repetitions')
+                input_stages.append(stage)
             return pair
 
         prepared = select_coordinate_column(prepared, coordinate_column, split)
-    return prepared, load_ns
+    return prepared, time.perf_counter_ns() - started
 
 
 DUAL_TIME_SELECTIONS = (GORILLA_SELECTIONS | TSX_SELECTIONS | MIXSIM_SELECTIONS | models.PIECEWISE_MODES.keys()
@@ -301,6 +319,13 @@ def prepare(config_path: Path, *, model: Path | None = None, project_root=None, 
         doc.setdefault("params", {})["model"] = str(model.resolve())
     prepared, load_ns = load_window(doc, typed_config, project_root=project_root, input_stages=input_stages)
     return doc, _time_delivery(doc, prepared), load_ns
+
+
+def _table_codec(root, selection, layout_simd):
+    family = TABLE_FAMILIES[selection]
+    if family in (tba, corad):
+        return family.Codec(root, selection, layout_simd=layout_simd)
+    return family.Codec(root, selection)
 
 
 def _input_for(doc, prepared):
@@ -647,13 +672,67 @@ def _inspect(doc, prepared, load_ns):
 def check(config_path: Path, project_root: Path | None = None):
     doc, prepared, load_ns = prepare(config_path, project_root=project_root)
     project_root = project_root or Path(__file__).resolve().parents[2]
-    plan = table_delivery.plan(project_root, doc, prepared, _check_prepared)
+    return check_window(project_root, doc, prepared, load_ns)
+
+
+def check_window(root, doc, prepared, load_ns, *, verify_native=False, training=None):
+    def inspect(root, document, window, load_ns):
+        info = _check_prepared(root, document, window, load_ns, training=training)
+        if verify_native:
+            _check_native_codec(root, window, info)
+            _measurement_limits(document)
+        return info
+
+    plan = table_delivery.plan(root, doc, prepared, inspect)
     if plan is not None:
         return plan.info(load_ns)
-    return table_delivery.direct_info(doc, _check_prepared(project_root, doc, prepared, load_ns))
+    return table_delivery.direct_info(doc, inspect(root, doc, prepared, load_ns))
 
 
-def _check_prepared(project_root, doc, prepared, load_ns):
+def _check_native_codec(root, prepared, info):
+    selection = info['selection']
+    if selection in ELF_MODES:
+        if info.get('operation') == 'transport':
+            Transport(root, ELF_MODES[selection])
+        else:
+            elf_api(root)
+    elif selection in CHIMP_MODES:
+        chimp_api(root)
+    elif selection in GORILLA_SELECTIONS:
+        if prepared.time_axis is None:
+            gorilla.ValueChunk(root, selection)
+        else:
+            gorilla.Gorilla(root, selection == '8')
+    elif selection == '35' and info.get('operation') == 'continuation':
+        lz4_continuation.Codec(root)
+    elif selection in LZBENCH_SELECTIONS - {'36', '37'} and info.get('native_format') != 'LBE1':
+        lzbench.Blocks(root, selection, info['level'])
+    elif selection in ENTROPY_SELECTIONS and info.get('frame') != 'ETB1':
+        entropy.Entropy(root)
+    elif selection in PCODEC_SELECTIONS:
+        pcodec.Pcodec(root)
+    elif selection in NEATS_SELECTIONS:
+        neats.Neats(root, selection)
+    elif selection in SERIES_SELECTIONS - MIXSIM_SELECTIONS:
+        if selection in timed_models.PROFILES and prepared.time_axis is not None:
+            timed_models.Codec(root, selection)
+        elif selection != '43' or not info.get('model'):
+            series.open_codec(root, selection, info['dtype'])
+    elif selection in MODEL_SELECTIONS - models.PIECEWISE_MODES.keys():
+        models.Codec(root, selection)
+    elif selection in WORD_SELECTIONS:
+        word.Codec(root, selection)
+    elif selection in tba.CODECS:
+        tba.Codec(root, selection)
+    elif selection in FPC_SELECTIONS:
+        fpc.FPC(root)
+    elif selection in TSX_SELECTIONS:
+        tsx.Tsx(root)
+    elif selection in ZFP_SELECTIONS and info['backend'] != 'cuda':
+        (zfp.Array if info['operation'] == 'array' else zfp.Zfp)(root)
+
+
+def _check_prepared(project_root, doc, prepared, load_ns, *, training=None):
     info = _inspect(doc, prepared, load_ns)
     if info["selection"] in NEATS_SELECTIONS:
         neats.input_offset(prepared.column(0), info)
@@ -670,7 +749,16 @@ def _check_prepared(project_root, doc, prepared, load_ns):
         with codec.model(info["model"]):
             pass
     if info["selection"] == "80":
-        corad.Codec(project_root or Path(__file__).resolve().parents[2], "80").validate_model(*prepared.shape, info)
+        codec = corad.Codec(project_root, "80")
+        if training is None:
+            codec.validate_model(*prepared.shape, info)
+        else:
+            train_doc, train_window, _ = prepare(training, project_root=project_root)
+            if train_window.shape[1] != prepared.shape[1]:
+                raise ValueError(f"CORAD training data has {train_window.shape[1]} columns; received {prepared.shape[1]}")
+            tricklet = train_doc.get('training', {}).get('tricklet', 4)
+            if prepared.shape[0] < tricklet:
+                raise ValueError(f"CORAD requires at least one complete tricklet of {tricklet} rows")
     if info["selection"] in ALP_SELECTIONS:
         alp.Alp(project_root or Path(__file__).resolve().parents[2]).check_backend(info["backend"], int(info["dtype"][5:]))
     if info["selection"] in ZFP_SELECTIONS and info["backend"] == "cuda":
@@ -714,6 +802,19 @@ def run(project_root: Path, config_path: Path, output: Path, *, model: Path | No
     if plan is not None:
         return table_delivery.run(project_root, output, plan, load_ns, input_stages, started)
     return _run_prepared(project_root, doc, prepared, load_ns, input_stages, started, window_started, output)
+
+
+def _measurement_limits(doc):
+    repetitions = doc.get('repetitions', 3)
+    if type(repetitions) is not int or not 1 <= repetitions <= 1000:
+        raise ValueError('repetitions must be an integer in [1, 1000]')
+    limits = []
+    for key in ('min_encode_ms', 'min_decode_ms'):
+        duration = doc.get(key, 0)
+        if type(duration) not in (int, float) or not 0 <= duration < float('inf'):
+            raise ValueError(f'{key} must be a finite nonnegative number')
+        limits.append(math.ceil(duration * 1_000_000))
+    return repetitions, *limits
 
 
 def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), started=None,
@@ -771,8 +872,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     if selection in models.PIECEWISE_MODES:
         info["estimated_work_bytes"] = model_codec.check_workspace(prepared.shape[0], info)
     word_codec = word.Codec(project_root, selection) if selection in WORD_SELECTIONS else None
-    table_codec = (tba.Codec(project_root, selection) if selection in tba.CODECS
-                   else TABLE_FAMILIES[selection].Codec(project_root, selection) if selection in TABLE_SELECTIONS else None)
+    layout_simd = doc.get('execution', {}).get('layout_simd', 'auto')
+    table_codec = _table_codec(project_root, selection, layout_simd) if selection in TABLE_SELECTIONS else None
     adapter_samples = {}
     abba_fill_rounds = {}
     comparable_values = values
@@ -802,9 +903,7 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     block_values = info.get("block_values", 512)
     window = doc.get("params", {}).get("window", 1 if selection == "5" else 128)
     codec = info["codec"]
-    repetitions = doc.get("repetitions", 3)
-    if type(repetitions) is not int or not 1 <= repetitions <= 1000:
-        raise ValueError("repetitions must be an integer in [1, 1000]")
+    minimum_repetitions, min_encode, min_decode = _measurement_limits(doc)
     chunk_count = (prepared.shape[0] + 511) // 512
     if chimp_mode is not None:
         chunk_count = max(1, (prepared.shape[0] + block_values - 1) // block_values)
@@ -814,11 +913,11 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         chunk_count = (data_bytes + block_bytes - 1) // block_bytes
     if entropy_mode:
         chunk_count = (len(values) + entropy.BLOCK - 1) // entropy.BLOCK
-    codec_calls = repetitions * (1 if elf_mode is not None or gorilla_mode or pcodec_mode or lossy_serf_mode or neats_mode or fpc_mode or tsx_mode or zfp_mode or series_codec or model_codec or word_codec or table_codec or alp_mode else chunk_count)
+    calls_per_repetition = (1 if elf_mode is not None or gorilla_mode or pcodec_mode or lossy_serf_mode or neats_mode or fpc_mode or tsx_mode or zfp_mode or series_codec or model_codec or word_codec or table_codec or alp_mode else chunk_count)
     if sprintz_mode:
-        codec_calls = repetitions * ((prepared.shape[0] + info["block_rows"] - 1) // info["block_rows"])
+        calls_per_repetition = ((prepared.shape[0] + info["block_rows"] - 1) // info["block_rows"])
     if selection == "79":
-        codec_calls = repetitions * max(1, (prepared.shape[0] + info["block_values"] - 1) // info["block_values"])
+        calls_per_repetition = max(1, (prepared.shape[0] + info["block_values"] - 1) // info["block_values"])
     encode_wall, encode_cpu, decode_wall, decode_cpu = [], [], [], []
     native_payload_bytes = None
     layout_encode_wall, layout_encode_cpu, layout_encode_alloc = [], [], []
@@ -827,7 +926,10 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     round_wall, query_rounds, forward_wall, reverse_wall = [], [], [], []
     hire_layers = ([{"request": request, "samples": []} for request in info["decode_requests"]]
                    if selection in hire.CODECS else [])
-    for _ in range(repetitions):
+    total_encode = total_decode = 0
+    while len(encode_wall) < minimum_repetitions or total_encode < min_encode or total_decode < min_decode:
+        if len(encode_wall) == 1000:
+            raise ValueError('minimum measurement times were not reached in 1000 repetitions')
         round_start = time.perf_counter_ns()
         forward_adapters, reverse_adapters = [], []
         if transport:
@@ -1180,6 +1282,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
             for name, timing, source, produced, capacity in conversions:
                 adapter_samples.setdefault((name, direction), []).append((timing, source, produced, capacity))
         reverse_wall.append(reverse_finished - reverse_started)
+        total_encode += enc_wall
+        total_decode += dec_wall
         encode_wall.append(enc_wall)
         encode_cpu.append(enc_cpu)
         decode_wall.append(dec_wall)
@@ -1394,6 +1498,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     encode_cpu_median = _median([v for v in encode_cpu if v is not None]) if any(v is not None for v in encode_cpu) else None
     decode_cpu_median = _median([v for v in decode_cpu if v is not None]) if any(v is not None for v in decode_cpu) else None
     restored_bytes = len(restored) + len(restored_axis or b"") + len(restored_start_axis or b"") + len(restored_coordinates or b"")
+    repetitions = len(encode_wall)
+    codec_calls = repetitions * calls_per_repetition
     stages = input_preparation_stages(load_ns, input_bytes, input_stages)
     def adapt(name, direction, timings, source, result, allocated, **resources):
         stages.append(adapter_stage(name, direction,
@@ -1507,6 +1613,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
                       if hire_stage or spline_stage or titchy_raw_stage or acd_pair_stage or selection in models.PIECEWISE_MODES
                       or name in {"apca_initialize_weights", "copy_float64_coordinates", "restore_int64_coordinates"}
                       else None)
+        if isinstance(samples[-1][0], LayoutTiming):
+            Layout.annotate(stage, [timing.vector_bytes for timing, *_ in samples])
         if name == "corad_normalize":
             stage["in_place"] = prepared.shape[1] > 1
         elif name in {"corad_denormalize", series.abba.NORMALIZE, series.abba.DENORMALIZE}:
@@ -1703,6 +1811,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
                                            for index, (elapsed, enc, dec, forward, reverse) in enumerate(
                                                zip(round_wall, encode_wall, decode_wall, forward_wall, reverse_wall, strict=True), 1)]},
            "provenance": prepared.provenance}
+    if 'min_encode_ms' in doc or 'min_decode_ms' in doc:
+        rec['performance'].update(encode_ns_total=total_encode, decode_ns_total=total_decode)
     rec.update({key: info[key] for key in ("time_mode", "time_mode_requested", "time_delivery", "time_mode_origin")})
     if "byte_value_schema" in info:
         rec["byte_value_schema"] = info["byte_value_schema"]
@@ -1945,14 +2055,18 @@ def recover(project_root: Path, run_dir: Path, output: Path, *, layers=None, tar
         return table_delivery.recover(project_root, output, meta, wire, started, layers=layers,
                                       target_epsilon=target_epsilon, layout_simd=layout_simd,
                                       external_workers=external_workers, cpu_budget=cpu_budget)
-    if any(v is not None for v in (layout_simd, external_workers, cpu_budget)):
+    if any(v is not None for v in (external_workers, cpu_budget)):
         raise ValueError("framework recovery options require an entire-table frame")
     result, time_axis, start_time, coordinate_axis, recovered = _decode_frame(
-        project_root, meta, wire, layers=layers, target_epsilon=target_epsilon)
+        project_root, meta, wire, layers=layers, target_epsilon=target_epsilon, layout_simd=layout_simd)
     return _write_recovery(output, result, time_axis, start_time, coordinate_axis, recovered, started)
 
 
-def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None):
+def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None, layout_simd=None):
+    if layout_simd is None:
+        layout_simd = 'auto'
+    if layout_simd != 'auto':
+        Layout(project_root, layout_simd)
     time_axis = start_time = coordinate_axis = None
     recovery_options = {}
     stages = []
@@ -1978,6 +2092,8 @@ def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None)
         item.update(scope=scope, measurement="once_per_recovery")
         if scope == "native_codec":
             item.pop("backend")
+        if isinstance(timing, LayoutTiming):
+            Layout.annotate(item, [timing.vector_bytes])
         stages.append(item)
         return item
 
@@ -2142,8 +2258,7 @@ def _decode_frame(project_root, meta, wire, *, layers=None, target_epsilon=None)
                       in_place=name == series.abba.DENORMALIZE)
     elif selection in TABLE_SELECTIONS:
         selection = str(meta["selection"])
-        adapter = (tba.Codec(project_root, selection) if selection in tba.CODECS
-                   else TABLE_FAMILIES[selection].Codec(project_root, selection))
+        adapter = _table_codec(project_root, selection, layout_simd)
         rows = meta.get("recovered_rows", meta["rows"]) if selection == "80" else meta["rows"]
         decoded, time_axis = adapter.decode(wire, rows, len(meta["columns"]), meta)
         result = decoded.data

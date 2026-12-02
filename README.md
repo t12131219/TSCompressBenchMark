@@ -71,6 +71,31 @@
 ./bin/basebench report --run runs/quickstart-suite --output runs/quickstart-suite.csv
 ```
 
+### 按算法家族和恢复类型批量运行
+
+`./bin/basebench list --selection 31` 显示 ZFP 的家族、具名配置和恢复类型。家族属于算法编号，恢复类型由配置决定。例如，ZFP 的可逆模式属于 `lossless`，固定码率模式属于 `lossy`。
+
+在套件 JSON 顶层使用 `select`。同一字段中的值取并集，不同字段取交集。例如，下列套件选择 ELF 和 Chimp 家族的无损流式配置：
+
+```json
+{
+  "select": {
+    "family": {"subgroup": ["elf", "chimp"]},
+    "type": {"group": ["lossless"]},
+    "processing": {"input": ["stream"]}
+  }
+}
+```
+
+还可按 `family.group`、`type.subgroup`、`domain`、`mechanism`、`input.dtype`、`processing.first_output`、`metric` 和 `control` 限定范围。只写 `select` 会筛选项目登记的代表用例和具名配置；同时写 `cases` 则只筛选显式列出的用例，按参数覆盖后的配置判定。代表用例可能使用不同数据集或类型。同数据的性能比较应通过 `cases` 指定相同的输入、行范围和交付要求。
+
+```sh
+./bin/basebench suite --config configs/suites/zfp-compare.json --preview
+./bin/basebench suite --config configs/suites/zfp-compare.json --output runs/zfp-compare --verify-delivery
+```
+
+预览不运行编解码器，列出入选配置、实际值列类型、恢复对象及算法编号数。示例套件在同一列 `float64` 上运行两种 ZFP 模式；在 `select` 中加上 `"type": {"group": ["lossless"]}` 即可只运行可逆模式。批次结果及其 CSV 报告保留选择标签，误差与吞吐量仍由实际运行测量。对于登记了误差界的配置，可在 `select` 中加入 `"error_bound": {"at_most": 0.25}`，筛选有效上界不超过指定值的配置。
+
 ## 从源码构建
 
 以 Ubuntu 22.04 x86-64 为例。需要 CMake 3.22 或更新版本、支持 C11、C++17 和 OpenMP 的 GCC/G++（已验证 GCC 11）、GNU Binutils、Make、M4、Python 3.10 或更新版本及系统时区数据。先安装依赖：

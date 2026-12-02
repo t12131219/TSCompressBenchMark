@@ -46,7 +46,7 @@ def options(params, values, rows, columns):
 
 
 class Codec:
-    def __init__(self, root, selection):
+    def __init__(self, root, selection, layout_simd="auto"):
         lib = library(root, "corad-native", "libcorad_c.so")
         p, z, cfg = C.c_void_p, C.c_size_t, C.POINTER(Config)
         self._bound = bind(lib, "corad_bound", [cfg], z)
@@ -63,7 +63,7 @@ class Codec:
         self._prepare_training = bind(lib, "corad_prepare_training", [cfg, p, opts, p, z, scaling])
         self._fit = bind(lib, "corad_dictionary_fit", [p, z, z, z, opts, p, p, stats])
         self._pack_model = bind(lib, "corad_model_pack", [cfg, p, p, p, p, z, C.POINTER(z)])
-        self.layout = Layout(root)
+        self.layout = Layout(root, layout_simd)
 
     def load_model(self, rows, columns, info):
         if not info["model"]:
@@ -132,7 +132,7 @@ class Codec:
             rc, conversion = measure(self._denormalize, C.byref(cfg), C.byref(scaling), out)
             require_success(rc, "CORAD denormalize")
             stages += (("corad_denormalize", conversion, coded, coded, 0),)
-        output, stage = self.layout.convert(out, columns, rows, 8) if rows > 1 else (out, None)
+        output, stage = self.layout.convert(out, rows, columns, 8, reverse=True) if rows > 1 else (out, None)
         if stage:
             stages += (("restore_row_major_layout", *stage),)
         restored = copy_decoded_values(output, n * 8, timing, C.sizeof(out))

@@ -99,3 +99,114 @@ class TimeDeliveryTests(unittest.TestCase):
                 self.assertEqual(decoded, payload)
                 with self.assertRaises(RuntimeError):
                     codec.decode(frame[:-1], rows, [])
+
+    def test_native_time_modes_and_coordinate_recovery(self):
+        selections = (60, 62, 63, 64, *range(73, 79), 83, 84, 88)
+        coordinate_selections = {63, 64, *range(73, 79)}
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            for selection in selections:
+                params = {'epsilon': .01} if selection in (60, 62, 83, 84) else {}
+                step = 1 if selection in (83, 84) else 1000
+                ticks = [1000 + i * step for i in range(17)]
+                coordinates = [i + .25 * (i % 2) for i in range(17)]
+                values = [2 + i / 2 for i in range(17)]
+                for mode, has_time, has_coordinate in [('auto', False, False), ('auto', True, False),
+                                                        ('only-v', True, selection in coordinate_selections)]:
+                    with self.subTest(selection=selection, mode=mode, has_time=has_time):
+                        tag = f'{selection}-{mode}-{has_time}'
+                        source = work / f'{tag}.csv'
+                        source.write_text('t,x,v\n' + ''.join(f'{t},{x},{v}\n' for t, x, v in zip(ticks, coordinates, values)))
+                        names = ['x', 'v'] if has_coordinate or selection == 88 else ['v']
+                        spec = {'path': str(source), 'format': 'csv', 'header': True, 'columns': names,
+                                'dtype': 'float32' if selection == 88 else 'float64'}
+                        if has_time:
+                            spec['time'] = {'column': 't', 'unit': 'unix_ms'}
+                        doc = {'selection': selection, 'repetitions': 1, 'params': params, 'input': {'source': spec}}
+                        if mode != 'auto':
+                            doc['delivery'] = {'time_mode': mode}
+                        if has_coordinate:
+                            doc['input']['coordinate_column'] = 'x'
+                        config = work / f'{tag}.json'
+                        config.write_text(json.dumps(doc))
+                        timed = mode == 'auto' and has_time
+                        self.assertEqual(self.command('check', '--config', config)['time_mode'], 'tv' if timed else 'only-v')
+                        run = work / tag
+                        record = self.command('run', '--config', config, '--output', run)
+                        self.assertEqual(record['time_delivery'], 'T+V' if timed else 'V')
+                        if not has_time:
+                            doc['delivery'] = {'time_mode': 'tv'}
+                            config.write_text(json.dumps(doc))
+                            self.assertIn('requires a time axis', self.command('check', '--config', config, ok=False))
+                        source.unlink()
+                        out = work / f'{tag}.bin'
+                        result = self.command('recover', '--run', run, '--output', out)
+                        self.assertEqual(result['rows'], len(values))
+                        self.assertEqual('time_axis_output' in result, timed)
+                        self.assertEqual('coordinate_axis_output' in result, has_coordinate)
+                        if timed:
+                            self.assertEqual(Path(result['time_axis_output']).read_bytes(), struct.pack('<17q', *ticks))
+                        if has_coordinate:
+                            self.assertEqual(Path(result['coordinate_axis_output']).read_bytes(), struct.pack('<17d', *coordinates))
+                        if selection == 88:
+                            self.assertEqual(out.read_bytes(), b''.join(struct.pack('<2f', x, v) for x, v in zip(coordinates, values)))
+                        else:
+                            recovered = struct.unpack('<17d', out.read_bytes())
+                            for actual, expected in zip(recovered, values):
+                                self.assertAlmostEqual(actual, expected, delta=record['max_abs_error'] + 1e-10)
+
+    def test_layout_backends_on_direct_frames(self):
+        from basebench.runner.delivery import Layout
+
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source = work / 'values.csv'
+            source.write_text('x,y\n' + ''.join(f'{i},{2 * i}\n' for i in range(35)))
+            available = Layout(ROOT, 'auto').simd
+            for selection, name in ((73, 'split_piecewise_columns'), (88, 'pair_lane_layout')):
+                frames = []
+                for mode in ('scalar', 'avx2'):
+                    with self.subTest(selection=selection, mode=mode):
+                        tag = f'{selection}-{mode}'
+                        config = work / f'{tag}.json'
+                        doc = {'selection': selection, 'repetitions': 1, 'execution': {'layout_simd': mode},
+                               'input': {'source': {'path': str(source), 'format': 'csv', 'header': True,
+                                                    'dtype': 'float64' if selection == 73 else 'float32'}}}
+                        if selection == 73:
+                            doc['input']['coordinate_column'] = 'x'
+                        config.write_text(json.dumps(doc))
+                        if mode == 'avx2' and not available:
+                            self.assertIn('unavailable on this CPU', self.command('check', '--config', config, ok=False))
+                            continue
+                        run = work / tag
+                        rec = self.command('run', '--config', config, '--output', run)
+                        self.assertEqual(rec['column_delivery']['origin'], 'direct')
+                        frames.append((run / 'frame.bin').read_bytes())
+                        stage, = [s for s in rec['performance']['stages'] if s['name'] == name]
+                        out = work / f'{tag}.bin'
+                        recovery = self.command('recover', '--run', run, '--output', out, '--layout-simd', mode)
+                        stages = [stage]
+                        if selection == 88:
+                            stages.extend(s for s in recovery['performance']['stages'] if s['name'] == 'restore_pair_lane_layout')
+                            self.assertEqual(len(stages), 2)
+                        for stage in stages:
+                            self.assertEqual((stage['scope'], stage['backend']), ('framework_layout', mode))
+                            self.assertEqual(stage['vector_bytes'] + stage['scalar_bytes'], stage['output_bytes'])
+                            self.assertGreater(stage['scalar_bytes'], 0)
+                            self.assertEqual(stage['vector_bytes'] > 0, mode == 'avx2')
+                self.assertTrue(all(frame == frames[0] for frame in frames))
+
+    def test_list_discloses_only_value_entries(self):
+        listing = self.command('list')
+        grouped = self.command('list', '--group-by-family')['families']
+        entries = {member['id']: member['column_and_execution_modes'] for group in grouped.values()
+                   for members in group.values() for member in members}
+        expected = {'7', '8', '17', '60', '62', '63', '64', *(str(n) for n in range(73, 79)), '83', '84', '88'}
+        flat = {row['id']: row['column_and_execution_modes'] for row in listing['implemented']}
+        self.assertEqual({key for key, modes in flat.items() if 'time_modes' in modes}, expected)
+        for key in expected:
+            self.assertEqual(flat[key], entries[key])
+            self.assertEqual(set(flat[key]['time_modes']), {'auto', 'tv', 'only-v'})
+            self.assertTrue(flat[key]['only_v']['entry'])
+            self.assertTrue(flat[key]['only_v']['limitations'])
+        self.assertIn('coordinate_column', flat['73']['only_v']['limitations'])

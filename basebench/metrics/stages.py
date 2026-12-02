@@ -36,6 +36,6 @@ def input_preparation_stages(load_ns, input_bytes, stages):
          "calls": 1, "wall_ns": load_ns, "cpu_ns": None,
          "input_bytes": None, "output_bytes": input_bytes, "allocated_bytes": None,
          "temporary_peak_bytes": None, "measurement": "wall_time_only",
-         "includes": [stage["name"] for stage in stages if stage["scope"] == "input_transform"]},
+         "includes": [stage["name"] for stage in stages if stage["scope"] in {"input_transform", "framework_layout"}]},
         *stages,
     ]
