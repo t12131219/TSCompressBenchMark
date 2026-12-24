@@ -16,7 +16,7 @@ class CatalogTests(unittest.TestCase):
         self.work = Path(temp.name)
 
     def cli(self, *args, success=True):
-        result = subprocess.run([ROOT / 'bin/basebench', *args], text=True, capture_output=True)
+        result = subprocess.run([ROOT / 'bin/tscb', *args], text=True, capture_output=True)
         self.assertEqual(result.returncode, 0 if success else 1, result.stderr or result.stdout)
         return json.loads(result.stdout) if success else result.stderr
 

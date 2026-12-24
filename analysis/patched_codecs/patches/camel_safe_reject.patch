@@ -1,0 +1,52 @@
+--- a/src/camel.c
++++ b/src/camel.c
+@@ -91,6 +91,15 @@
+         digits = 1;
+     *decimal = java_round(magnitude * (double)powers[digits]) % powers[digits];
+     return digits;
++}
++
++static bool decimal_exact(double value, unsigned decimal, unsigned digits)
++{
++    double magnitude = fabs(value), integer = floor(magnitude);
++    double scale = (double)powers[digits];
++    if (magnitude > integer && decimal == 0)
++        return false;
++    return (integer * scale + decimal) / scale == magnitude;
+ }
+ 
+ static void write_integer(struct writer *out, bool positive, int64_t delta)
+@@ -185,15 +194,19 @@
+         }
+         unsigned decimal;
+         unsigned digits = split_decimal(fabs(value), &decimal);
++        if (!decimal_exact(value, decimal, digits)) {
++            status = CAMEL_DECIMAL_RANGE;
++            break;
++        }
+         if (!position) {
+             int64_t magnitude = integer < 0 ? -integer : integer;
+             double first = (double)(magnitude * powers[digits] + decimal) / (double)powers[digits];
+-            if (value < 0)
++            if (signbit(value))
+                 first = -first;
+             put(&out, bits(first), 64);
+             stored = (int32_t)first;
+         } else {
+-            write_integer(&out, !(value < 0), delta);
++            write_integer(&out, !signbit(value), delta);
+             write_decimal(&out, decimal, digits);
+             stored = integer;
+         }
+--- a/include/camel_native.h
++++ b/include/camel_native.h
+@@ -14,7 +14,8 @@
+     CAMEL_VALUE_RANGE = 2,
+     CAMEL_DELTA_RANGE = 3,
+     CAMEL_INVALID_PAYLOAD = 4,
+-    CAMEL_NO_MEMORY = 5
++    CAMEL_NO_MEMORY = 5,
++    CAMEL_DECIMAL_RANGE = 6
+ };
+ 
+ /* Input buffers are borrowed for the call. The series is divided into blocks

@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from basebench.runner.execute import check, recover, run
-from basebench.runner.fpc import FPC, HEADER
+from tscb.runner.execute import check, recover, run
+from tscb.runner.fpc import FPC, HEADER
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,7 +49,7 @@ class FpcTests(unittest.TestCase):
             root = Path(tmp)
             (root / 'values.csv').write_text('v\n1.25\n')
             config = root / 'config.json'
-            config.write_text(json.dumps({'selection': 16, 'version': 'basebench-v1', 'input': {
+            config.write_text(json.dumps({'selection': 16, 'version': 'tscb-v1', 'input': {
                 'source': {'path': 'values.csv', 'format': 'csv', 'header': True, 'dtype': 'float64'}}}))
             with self.assertRaisesRegex(ValueError, 'does not provide version'):
                 check(config, ROOT)

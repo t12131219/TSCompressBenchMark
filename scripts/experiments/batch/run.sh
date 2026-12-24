@@ -6,18 +6,18 @@ mode=$1
 shift
 suite_args=()
 report_args=()
-output=${BASEBENCH_OUTPUT:-}
-report_output=${BASEBENCH_REPORT_OUTPUT:-}
+output=${TSCB_OUTPUT:-}
+report_output=${TSCB_REPORT_OUTPUT:-}
 preview=false
 configured=false
 selection_set=false
 has_type=false
 has_processing=false
-metrics=${BASEBENCH_METRICS:-}
-sort_by=${BASEBENCH_SORT_BY:-}
-group_by=${BASEBENCH_GROUP_BY:-}
-format=${BASEBENCH_FORMAT:-csv}
-format_set=${BASEBENCH_FORMAT:+true}
+metrics=${TSCB_METRICS:-}
+sort_by=${TSCB_SORT_BY:-}
+group_by=${TSCB_GROUP_BY:-}
+format=${TSCB_FORMAT:-csv}
+format_set=${TSCB_FORMAT:+true}
 format_set=${format_set:-false}
 while (($#)); do
     option=${1%%=*}
@@ -58,15 +58,15 @@ done
 if ! "$configured"; then
     case $mode in
         all)
-            if ! "$selection_set" && [[ -z ${BASEBENCH_SELECTION:-}${BASEBENCH_ALL:-} ]]; then
+            if ! "$selection_set" && [[ -z ${TSCB_SELECTION:-}${TSCB_ALL:-} ]]; then
                 suite_args+=(--all)
             fi ;;
         lossy|lossless)
-            if ! "$has_type" && [[ -z ${BASEBENCH_TYPE:-} ]]; then
+            if ! "$has_type" && [[ -z ${TSCB_TYPE:-} ]]; then
                 suite_args+=(--type "$mode")
             fi ;;
         stream)
-            if ! "$has_processing" && [[ -z ${BASEBENCH_PROCESSING_INPUT:-} ]]; then
+            if ! "$has_processing" && [[ -z ${TSCB_PROCESSING_INPUT:-} ]]; then
                 suite_args+=(--processing-input stream)
             fi ;;
     esac
@@ -85,8 +85,8 @@ if [[ -n $output && ! -e $output ]]; then
     new_output=true
 fi
 status=0
-"$root/bin/basebench" suite "${suite_args[@]}" || status=$?
+"$root/bin/tscb" suite "${suite_args[@]}" || status=$?
 if ! "$preview" && "$new_output" && [[ -f $output/records.json ]] && ((${#report_args[@]} || ${#report_output})); then
-    "$root/bin/basebench" report --run "$output" --output "${report_output:-$output/compare.$format}" "${report_args[@]}" || status=$?
+    "$root/bin/tscb" report --run "$output" --output "${report_output:-$output/compare.$format}" "${report_args[@]}" || status=$?
 fi
 exit "$status"

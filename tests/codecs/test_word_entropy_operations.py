@@ -4,9 +4,9 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from basebench.runner.execute import check, prepare, run, recover
-from basebench.runner.series import train
-from basebench.runner.entropy import Entropy, options
+from tscb.runner.execute import check, prepare, run, recover
+from tscb.runner.series import train
+from tscb.runner.entropy import Entropy, options
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT/'datasets/codec-input-fixtures-v2'

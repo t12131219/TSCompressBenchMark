@@ -5,9 +5,9 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from basebench.inputs.assessment import ReadError, SourceInputReject
-from basebench.runner.execute import check, run
-from basebench.suite import execute
+from tscb.inputs.assessment import ReadError, SourceInputReject
+from tscb.runner.execute import check, run
+from tscb.suite import execute
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -60,10 +60,10 @@ class InputAssessmentTests(unittest.TestCase):
                     config = root / "input.json"
                     config.write_text(json.dumps({"selection": 1, "input": {"source": source}}))
                     for args in (("check",), ("run", "--output", str(root / "run"))):
-                        result = subprocess.run([sys.executable, "-B", "-m", "basebench", *args,
+                        result = subprocess.run([sys.executable, "-B", "-m", "tscb", *args,
                                                  "--config", str(config)], cwd=ROOT, capture_output=True, text=True)
-                        self.assertEqual(result.returncode, 1, result.stderr)
-                        self.assertIn(f"basebench: {status}:", result.stderr)
+                        self.assertEqual(result.returncode, 3 if status == "source-input-reject" else 1, result.stderr)
+                        self.assertIn(f"tscb: {status}:", result.stderr)
                         self.assertIn(why, result.stderr)
                     self.assertFalse((root / "run").exists())
 
@@ -103,7 +103,7 @@ class InputAssessmentTests(unittest.TestCase):
                     self.assertFalse(output.exists())
 
     def test_prebuilt_entropy_tables_reject_absent_symbols(self):
-        from basebench.runner.entropy import Entropy
+        from tscb.runner.entropy import Entropy
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

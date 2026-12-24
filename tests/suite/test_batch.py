@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench import catalog
+from tscb import catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -16,10 +16,10 @@ class BatchTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.work = Path(work.name)
-        self.env = {key: value for key, value in os.environ.items() if not key.startswith('BASEBENCH_')}
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith('TSCB_')}
 
     def cli(self, *args, env=None, success=True):
-        result = subprocess.run([ROOT / 'bin/basebench', 'suite', *map(str, args)], cwd=self.work,
+        result = subprocess.run([ROOT / 'bin/tscb', 'suite', *map(str, args)], cwd=self.work,
                                 env={**self.env, **(env or {})}, text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return json.loads(result.stdout) if success else result.stderr
@@ -87,8 +87,8 @@ class BatchTests(unittest.TestCase):
         manifest = self.manifest({'name': 'timed', 'path': 'data.csv', 'format': 'csv', 'dtype': 'float32',
                                   'max_rows': 4, 'value_column': 'x', 'time_column': 't', 'repetitions': 7,
                                   'params': {'block_values': 64}})
-        env = {'BASEBENCH_MAX_ROWS': '3', 'BASEBENCH_VALUE_COLUMN': 'y', 'BASEBENCH_CPU_BUDGET': '1',
-               'BASEBENCH_REPETITIONS': '2', 'BASEBENCH_PARAMS_JSON': '{"block_values":32}'}
+        env = {'TSCB_MAX_ROWS': '3', 'TSCB_VALUE_COLUMN': 'y', 'TSCB_CPU_BUDGET': '1',
+               'TSCB_REPETITIONS': '2', 'TSCB_PARAMS_JSON': '{"block_values":32}'}
         args = ('--selection', 1, '--selection', 16, '--data-manifest', manifest, '--incompatible', 'record',
                 '--time-mode', 'only-v', '--max-rows', 2, '--native-threads', 1, '--external-workers', 1,
                 '--delivery-columns', 'joint', '--layout-simd', 'scalar', '--min-encode-ms', 0.01, '--min-decode-ms', 0.01)
@@ -105,7 +105,7 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(accepted['input']['source']['time'], {'column': 't', 'unit': 'unix_ms'})
         self.assertEqual(accepted['params']['block_values'], 32)
         self.assertEqual(accepted['configuration_sources']['overrides']['input.max_rows'], 'cli')
-        self.assertEqual(accepted['configuration_sources']['overrides']['input.value_column'], 'BASEBENCH_VALUE_COLUMN')
+        self.assertEqual(accepted['configuration_sources']['overrides']['input.value_column'], 'TSCB_VALUE_COLUMN')
         record = json.loads((run / accepted['record']).read_text())
         self.assertGreaterEqual(record['repetitions'], 2)
         self.assertEqual(record['repetitions'], len(record['performance']['repetitions']))
@@ -122,7 +122,7 @@ class BatchTests(unittest.TestCase):
 
     def test_cli_native_threads_override_environment_params(self):
         cases = self.preview('--selection', '40', '--all-variants', '--native-threads', '1',
-                             env={'BASEBENCH_PARAMS_JSON': '{"workers":1}'})['cases']
+                             env={'TSCB_PARAMS_JSON': '{"workers":1}'})['cases']
         worker_config = next(case for case in cases if Path(case['config']).name == 'zstd-f64.json')
         self.assertEqual(worker_config['execution']['native_threads'], 1)
         self.assertEqual(worker_config['params']['workers'], 0)
@@ -143,6 +143,6 @@ class BatchTests(unittest.TestCase):
                                '--native-threads', 2)['cases'][0]
         self.assertEqual(threads['status'], 'incompatible')
         self.assertIn('does not expose native threading', threads['reason'])
-        if not (ROOT / 'runtime/lib/libbasebench_elf.so').is_file():
+        if not (ROOT / 'runtime/lib/libtscb_elf.so').is_file():
             self.assertEqual(row['status'], 'incompatible')
-            self.assertIn('libbasebench_elf.so', row['reason'])
+            self.assertIn('libtscb_elf.so', row['reason'])

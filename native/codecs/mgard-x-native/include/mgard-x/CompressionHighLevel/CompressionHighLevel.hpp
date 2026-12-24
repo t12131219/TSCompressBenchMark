@@ -735,6 +735,10 @@ compress(DIM D, data_type dtype, std::vector<SIZE> shape, double tol, double s,
       return compress<2, float, DeviceType>(shape, tol, s, mode, original_data,
                                             compressed_data, compressed_size,
                                             config, output_pre_allocated);
+    } else if (D == 3) {
+      return compress<3, float, DeviceType>(shape, tol, s, mode, original_data,
+                                            compressed_data, compressed_size,
+                                            config, output_pre_allocated);
     } else {
       return compress_status_type::NotSupportHigherNumberOfDimensionsFailure;
     }
@@ -745,6 +749,10 @@ compress(DIM D, data_type dtype, std::vector<SIZE> shape, double tol, double s,
                                              config, output_pre_allocated);
     } else if (D == 2) {
       return compress<2, double, DeviceType>(shape, tol, s, mode, original_data,
+                                             compressed_data, compressed_size,
+                                             config, output_pre_allocated);
+    } else if (D == 3) {
+      return compress<3, double, DeviceType>(shape, tol, s, mode, original_data,
                                              compressed_data, compressed_size,
                                              config, output_pre_allocated);
     } else {
@@ -788,6 +796,10 @@ compress(DIM D, data_type dtype, std::vector<SIZE> shape, double tol, double s,
       return compress<2, float, DeviceType>(
           shape, tol, s, mode, original_data, compressed_data, compressed_size,
           config, float_coords, output_pre_allocated);
+    } else if (D == 3) {
+      return compress<3, float, DeviceType>(
+          shape, tol, s, mode, original_data, compressed_data, compressed_size,
+          config, float_coords, output_pre_allocated);
     } else {
       return compress_status_type::NotSupportHigherNumberOfDimensionsFailure;
     }
@@ -801,6 +813,10 @@ compress(DIM D, data_type dtype, std::vector<SIZE> shape, double tol, double s,
           config, double_coords, output_pre_allocated);
     } else if (D == 2) {
       return compress<2, double, DeviceType>(
+          shape, tol, s, mode, original_data, compressed_data, compressed_size,
+          config, double_coords, output_pre_allocated);
+    } else if (D == 3) {
+      return compress<3, double, DeviceType>(
           shape, tol, s, mode, original_data, compressed_data, compressed_size,
           config, double_coords, output_pre_allocated);
     } else {
@@ -844,6 +860,10 @@ decompress(const void *compressed_data, size_t compressed_size,
       return decompress<2, float, DeviceType>(
           shape, compressed_data, compressed_size, decompressed_data, config,
           output_pre_allocated);
+    } else if (shape.size() == 3) {
+      return decompress<3, float, DeviceType>(
+          shape, compressed_data, compressed_size, decompressed_data, config,
+          output_pre_allocated);
     } else {
       return compress_status_type::NotSupportHigherNumberOfDimensionsFailure;
     }
@@ -855,6 +875,10 @@ decompress(const void *compressed_data, size_t compressed_size,
       return s;
     } else if (shape.size() == 2) {
       return decompress<2, double, DeviceType>(
+          shape, compressed_data, compressed_size, decompressed_data, config,
+          output_pre_allocated);
+    } else if (shape.size() == 3) {
+      return decompress<3, double, DeviceType>(
           shape, compressed_data, compressed_size, decompressed_data, config,
           output_pre_allocated);
     } else {
@@ -899,6 +923,10 @@ enum compress_status_type decompress(const void *compressed_data,
       return decompress<2, float, DeviceType>(
           shape, compressed_data, compressed_size, decompressed_data, config,
           output_pre_allocated);
+    } else if (shape.size() == 3) {
+      return decompress<3, float, DeviceType>(
+          shape, compressed_data, compressed_size, decompressed_data, config,
+          output_pre_allocated);
     } else {
       return compress_status_type::NotSupportHigherNumberOfDimensionsFailure;
     }
@@ -909,6 +937,10 @@ enum compress_status_type decompress(const void *compressed_data,
           output_pre_allocated);
     } else if (shape.size() == 2) {
       return decompress<2, double, DeviceType>(
+          shape, compressed_data, compressed_size, decompressed_data, config,
+          output_pre_allocated);
+    } else if (shape.size() == 3) {
+      return decompress<3, double, DeviceType>(
           shape, compressed_data, compressed_size, decompressed_data, config,
           output_pre_allocated);
     } else {

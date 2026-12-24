@@ -1,7 +1,7 @@
 import struct
 import unittest
 from pathlib import Path
-from basebench.runner import tsx
+from tscb.runner import tsx
 
 ROOT = Path(__file__).resolve().parents[2]
 

@@ -1,7 +1,7 @@
 import struct
 import unittest
 from pathlib import Path
-from basebench.runner.entropy import BLOCK, CODECS, Entropy, decode, encode, frame_stages, options, table_stages
+from tscb.runner.entropy import BLOCK, CODECS, Entropy, decode, encode, frame_stages, options, table_stages
 ROOT=Path(__file__).resolve().parents[2]
 class EntropyTests(unittest.TestCase):
     def test_native_entropy_round_trip(self):
@@ -131,7 +131,7 @@ class EntropyTests(unittest.TestCase):
 
 class TrainedEntropyTests(unittest.TestCase):
     def test_uniform_huff_table_uses_raw_blocks(self):
-        from basebench.runner.entropy import Entropy
+        from tscb.runner.entropy import Entropy
         codec = Entropy(ROOT)
         uniform = bytes(range(256)) * 128
         values = b'Z'*32768 + b'\0'
@@ -165,7 +165,7 @@ class TrainedEntropyTests(unittest.TestCase):
             self.assertEqual(stages['entropy_join_output']['copied_bytes'], rounds[0].output)
 
     def test_sparse_tables_reject_unobserved_symbols(self):
-        from basebench.inputs.assessment import SourceInputReject
+        from tscb.inputs.assessment import SourceInputReject
         codec = Entropy(ROOT)
         training = b'0000011111' * 512 + b'9'
         data = b'01000' * 1024 + b'9'
@@ -182,7 +182,7 @@ class TrainedEntropyTests(unittest.TestCase):
                     codec.train(selection, b'0'*32, {})
 
     def test_trained_tables_encode_skewed_values(self):
-        from basebench.runner.entropy import Entropy
+        from tscb.runner.entropy import Entropy
         codec = Entropy(ROOT)
         values = b'abbbaaaabaaaaaaaa' * 2048 + b'b'
         for selection, params in (('28', {}), ('29', {'huffman_streams': 1}), ('29', {'huffman_streams': 4})):

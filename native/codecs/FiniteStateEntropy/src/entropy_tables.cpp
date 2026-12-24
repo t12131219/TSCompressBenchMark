@@ -1,3 +1,7 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+__attribute__((visibility("hidden"))) void bb_entropy_publish_instrument(size_t, size_t, size_t, size_t);
+#endif
 #include "entropy_port.hpp"
 #include <array>
 #include <algorithm>
@@ -147,6 +151,9 @@ Bytes TableCodec::encode_block(const std::uint8_t* input, std::size_t size, Fram
     }
     sample.payload_bytes=c;
     sample.capacity=b.capacity();
+#ifdef TSCB_INSTRUMENT
+    bb_entropy_publish_instrument(size, b.size(), 1, b[0] == 0);
+#endif
     return b;
 }
 Bytes TableCodec::decode_block(const std::uint8_t* b, std::size_t size, FrameMeasurement& sample) const {

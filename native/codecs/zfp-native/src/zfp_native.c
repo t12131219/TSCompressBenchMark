@@ -105,11 +105,30 @@ zn_status zn_prepare_encode(zn_context* p, const void* input, size_t bytes, size
   zfp_stream_rewind(p->stream);
   return ZN_OK;
 }
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, mode_code, encoded_bytes, blocks_encoded;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(mode_code) "," BB_INSTRUMENT_FIELD(encoded_bytes) ","
+    BB_INSTRUMENT_FIELD(blocks_encoded) "," BB_INSTRUMENT_FIELD(mode) "}",
+    last_instrument.total_values, last_instrument.mode_code, last_instrument.encoded_bytes,
+    last_instrument.blocks_encoded, last_instrument.mode_code)
+static void instrument_field(const zn_context *p, size_t bytes) {
+  last_instrument.total_values = zfp_field_size(p->field, NULL);
+  last_instrument.mode_code = p->config.mode;
+  last_instrument.encoded_bytes = bytes;
+  last_instrument.blocks_encoded = zfp_field_blocks(p->field);
+}
+#endif
 zn_status zn_encode(zn_context* p, const void* input, size_t bytes, size_t* written)
 {
   zn_status status = zn_prepare_encode(p, input, bytes, written);
   if (status != ZN_OK) return status;
   *written = zfp_compress(p->stream, p->field);
+#ifdef TSCB_INSTRUMENT
+  if (*written && *written <= p->capacity) instrument_field(p, *written);
+#endif
   return *written && *written <= p->capacity ? ZN_OK : ZN_CODEC;
 }
 zn_status zn_prepare_decode(zn_context* p, const void* input, size_t bytes, void* output, size_t output_bytes)
@@ -274,7 +293,11 @@ zn_status zn_encode_field(zn_context*p,const void*base,size_t span,size_t origin
 #endif
  if(written)*written=0;void*input=address(p,(void*)base,span,origin);if(!input||!written)return ZN_INVALID;zfp_field_set_pointer(p->field,input);zfp_stream_rewind(p->stream);
  if(p->config.mode==ZN_EXPERT&&zfp_write_header(p->stream,p->field,ZFP_HEADER_FULL)!=ZFP_HEADER_MAX_BITS)return ZN_CODEC;
- *written=zfp_compress(p->stream,p->field);if(!*written||*written>p->capacity||(p->options.execution==ZN_CUDA&&!gpu_status())){*written=0;return ZN_CODEC;}return ZN_OK;
+ *written=zfp_compress(p->stream,p->field);if(!*written||*written>p->capacity||(p->options.execution==ZN_CUDA&&!gpu_status())){*written=0;return ZN_CODEC;}
+#ifdef TSCB_INSTRUMENT
+ instrument_field(p, *written);
+#endif
+ return ZN_OK;
 }
 unsigned zn_last_encode_workers(void){
 #ifdef _OPENMP

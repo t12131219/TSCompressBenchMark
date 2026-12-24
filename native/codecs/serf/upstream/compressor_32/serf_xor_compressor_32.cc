@@ -19,6 +19,9 @@ void SerfXORCompressor32::AddValue(float v) {
     this_val = stored_val_;
   }
 
+#ifdef TSCB_INSTRUMENT
+  instrument_xor_zero_count_ += (this_val == stored_val_);
+#endif
   compressed_size_this_block_ += CompressValue(this_val);
   stored_val_ = this_val;
   ++number_of_values_this_window_;

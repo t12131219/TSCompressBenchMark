@@ -6,15 +6,15 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner.gorilla import ValueChunk
-from basebench.runner.tsx import HEADER
+from tscb.runner.gorilla import ValueChunk
+from tscb.runner.tsx import HEADER
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class TimeDeliveryTests(unittest.TestCase):
     def command(self, *args, ok=True):
-        p = subprocess.run([ROOT / 'bin/basebench', *args], text=True, capture_output=True)
+        p = subprocess.run([ROOT / 'bin/tscb', *args], text=True, capture_output=True)
         if not ok:
             self.assertNotEqual(p.returncode, 0)
             return p.stderr
@@ -156,7 +156,7 @@ class TimeDeliveryTests(unittest.TestCase):
                                 self.assertAlmostEqual(actual, expected, delta=record['max_abs_error'] + 1e-10)
 
     def test_layout_backends_on_direct_frames(self):
-        from basebench.runner.delivery import Layout
+        from tscb.runner.delivery import Layout
 
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)

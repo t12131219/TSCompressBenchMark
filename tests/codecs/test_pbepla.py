@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner.execute import check, recover, run
+from tscb.runner.execute import check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / 'examples/pbepla-explicit-grid.json'
@@ -79,7 +79,7 @@ class PbeplaTests(unittest.TestCase):
             frame = out / 'frame.bin'
             original = frame.read_bytes()
             prefix = work / 'prefix.pbep'
-            app = ROOT / 'bin/basebench'
+            app = ROOT / 'bin/tscb'
 
             def command(*args):
                 return json.loads(subprocess.check_output([app, *args]))

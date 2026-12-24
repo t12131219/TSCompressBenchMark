@@ -6,6 +6,12 @@
 #include <limits.h>
 #include <setjmp.h>
 #include "powers.h"
+#ifdef TSCB_INSTRUMENT
+#include "elf_instrument.h"
+static BB_INSTRUMENT_TLS bb_elf_counters last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(erased_values) "," BB_INSTRUMENT_FIELD(erased_bits_sum) "," BB_INSTRUMENT_FIELD(leading_zeros_sum) "," BB_INSTRUMENT_FIELD(trailing_zeros_sum) "," BB_INSTRUMENT_FIELD(xor_zero_count) "}",
+    last_instrument.xor_counts.total_values, last_instrument.erased_values, last_instrument.erased_bits_sum, last_instrument.xor_counts.leading_zeros_sum, last_instrument.xor_counts.trailing_zeros_sum, last_instrument.xor_counts.xor_zero_count)
+#endif
 #define BAD 1000000
 
 typedef struct { uint32_t code; int len; } Code;
@@ -16,6 +22,10 @@ typedef struct {
  int erase_last,put_last,ended;size_t count,expected;
 } Live;
 struct sf_c {
+#ifdef TSCB_INSTRUMENT
+ bb_elf_counters instrument;
+ bb_elf_counters *aggregate;
+#endif
  Live *live;int active;
  int algorithm,width,raw,direction,bad,blocks,sl,st,write_positions;
  uint64_t prev;
@@ -26,6 +36,20 @@ struct sf_c {
  /* State used by the source INetCompressor/INetDecompressor operation. */
  int tx_active,tx_count,tx_erase_last,tx_put_last,tx_read_count,tx_read_last,tx_has_prev,tx_read_has_prev,tx_freq[17],tx_ld[64],tx_td[64];
 };
+#ifdef TSCB_INSTRUMENT
+void bb_elf_set_instrument(sf_c *c, bb_elf_counters *aggregate) { c->aggregate=aggregate; }
+void bb_elf_publish_instrument(bb_elf_counters counters) { last_instrument=counters; }
+static void instrument_complete(sf_c *c) {
+ bb_elf_counters *a=c->aggregate, *b=&c->instrument;
+ if(!a) { bb_elf_publish_instrument(*b); return; }
+ a->xor_counts.total_values+=b->xor_counts.total_values;
+ a->xor_counts.leading_zeros_sum+=b->xor_counts.leading_zeros_sum;
+ a->xor_counts.trailing_zeros_sum+=b->xor_counts.trailing_zeros_sum;
+ a->xor_counts.xor_zero_count+=b->xor_counts.xor_zero_count;
+ a->erased_values+=b->erased_values;
+ a->erased_bits_sum+=b->erased_bits_sum;
+}
+#endif
 static void fail(IO *b,int status){b->error=status;longjmp(b->fail,1);}
 static void put(IO*b,uint64_t v,int n){
  if(n<0||n>64||b->pos>b->limit||(size_t)n>b->limit-b->pos)fail(b,SF_CAPACITY);
@@ -89,6 +113,9 @@ static double restore(double v,int beta,int w){
 }
 static int erase(sf_c*c,uint64_t raw,int last,uint64_t*out){
  int w=c->width,rawsym=c->raw;double original=number(raw,w),v=fabs(original);*out=raw;
+#ifdef TSCB_INSTRUMENT
+ ++c->instrument.xor_counts.total_values;
+#endif
  if(v==0||!isfinite(v))return rawsym;
  int simple=c->algorithm==SF_ELF,flag=0,sp;
  if(simple&&w==64){double l=log10(v);sp=(int)floor(l);flag=v<1&&sp==l;}
@@ -108,6 +135,10 @@ static int erase(sf_c*c,uint64_t raw,int last,uint64_t*out){
  int tsp=get_sp(fabs(tv),w);if(tsp!=(int)floor(log10(fabs(tv))))return rawsym;
  double recovered=restore(tv,b,w);
  if(from_number(recovered,w)!=raw)return rawsym;
+#ifdef TSCB_INSTRUMENT
+ ++c->instrument.erased_values;
+ c->instrument.erased_bits_sum+=eb;
+#endif
  *out=trunc;return b;
 }
 /* Exact Java PriorityQueue tie order: frequency then height, no symbol key. */
@@ -163,7 +194,11 @@ static void xor_put(sf_c*c,uint64_t v,int first,int*ld,int*td){IO*b=&c->io;int w
   c->prev=v;int tz=ctz(v,w);put(b,(unsigned)tz,w==32?6:7);
   if(tz<w){if(star)put(b,v>>(tz+1==64?63:tz+1),w-1-tz);else put(b,v>>tz,w-tz);}return;
  }
- uint64_t x=c->prev^v;if(!x){put(b,1,2);return;}
+ uint64_t x=c->prev^v;
+#ifdef TSCB_INSTRUMENT
+ if(v!=end_sign(w))bb_instrument_xor(&c->instrument.xor_counts,x,w);
+#endif
+ if(!x){put(b,1,2);return;}
  int lz=clz(x,w),tz=ctz(x,w),l=c->lead.round[lz],t=star?c->trail.round[tz]:tz;
  if(c->algorithm==SF_SELF_STAR){++ld[lz];++td[tz];}
  if(star){
@@ -206,6 +241,9 @@ sf_status sf_c_encode(sf_c*c,const void*values,size_t n,uint8_t*out,size_t cap,s
   if(isnan(d)&&!first_block_nan(c,from_number(d,c->width)))return SF_INVALID;
  }
  c->direction=1;IO*b=&c->io;b->out=out;b->pos=0;b->limit=cap*8;b->error=0;if(setjmp(b->fail)){c->bad=1;return (sf_status)b->error;}
+#ifdef TSCB_INSTRUMENT
+ c->instrument=(bb_elf_counters){0};
+#endif
  uint64_t v[n?n:1];int beta[n?n:1],freq[17]={0},ld[64]={0},td[64]={0},last=INT_MAX;
  if(c->algorithm!=SF_SELF_STAR)c->sl=c->st=BAD;
  for(size_t i=0;i<n;++i){double d=c->width==32?((const float*)values)[i]:((const double*)values)[i];beta[i]=erase(c,from_number(d,c->width),last,&v[i]);++freq[beta[i]];if(beta[i]!=c->raw)last=beta[i];}
@@ -214,6 +252,9 @@ sf_status sf_c_encode(sf_c*c,const void*values,size_t n,uint8_t*out,size_t cap,s
  int update=0;if(c->algorithm==SF_SELF_STAR){double ratio=n?(double)b->pos/(n*c->width):NAN;update=c->ratio<ratio;c->ratio=ratio;}
  beta_put(c,c->raw,&last);xor_put(c,end_sign(c->width),n==0,ld,td);
  if(c->algorithm==SF_SELF_STAR){huffman(freq,c->raw+1,c->codes);if(update){optimize_positions(&c->lead,ld,c->width);optimize_positions(&c->trail,td,c->width);}c->write_positions=update;}
+#ifdef TSCB_INSTRUMENT
+ instrument_complete(c);
+#endif
  *bits=b->pos;if(b->pos%8)out[b->pos/8]&=(uint8_t)(0xffu<<(8-b->pos%8));++c->blocks;return SF_OK;
 }
 sf_status sf_c_decode(sf_c*c,const uint8_t*in,size_t bytes,size_t bits,void*out,size_t n){
@@ -258,6 +299,9 @@ sf_status sf_c_transmit(sf_c*c,const void*value,uint8_t*out,size_t cap,size_t*by
  if(isnan(d)&&!first_block_nan(c,from_number(d,c->width)))return SF_INVALID;
  memset(out,0,cap);c->io.out=out;c->io.pos=8;c->io.limit=cap*8;c->io.error=0;
  if(setjmp(c->io.fail)){c->bad=1;return (sf_status)c->io.error;}
+#ifdef TSCB_INSTRUMENT
+ c->instrument=(bb_elf_counters){0};
+#endif
  uint64_t v;int beta=erase(c,from_number(d,c->width),c->tx_erase_last,&v);
  if(beta!=c->raw)c->tx_erase_last=beta;
  beta_put(c,beta,&c->tx_put_last);c->tx_freq[beta]++;
@@ -274,6 +318,9 @@ sf_status sf_c_transmit(sf_c*c,const void*value,uint8_t*out,size_t cap,size_t*by
   tx_start_block(c);++c->blocks;
  }
  if(c->io.pos&7){out[c->io.pos/8]&=(uint8_t)(0xffu<<(8-c->io.pos%8));c->io.pos+=8-c->io.pos%8;}
+#ifdef TSCB_INSTRUMENT
+ instrument_complete(c);
+#endif
  *bytes=c->io.pos/8;return SF_OK;
 }
 
@@ -314,6 +361,9 @@ sf_status sf_c_begin(sf_c*c,uint8_t*out,size_t cap){
  if(!c||!out||cap>SIZE_MAX/8)return SF_INVALID;
  if(c->bad||c->active||c->direction==2)return SF_STATE;
  if(!live_prepare(c))return SF_MEMORY;
+#ifdef TSCB_INSTRUMENT
+ c->instrument=(bb_elf_counters){0};
+#endif
  c->direction=1;c->active=1;c->io.out=out;c->io.pos=0;c->io.limit=cap*8;c->io.error=0;
  if(c->algorithm!=SF_SELF_STAR)c->sl=c->st=BAD;
  return SF_OK;
@@ -350,6 +400,9 @@ sf_status sf_c_finish(sf_c*c,size_t*bits){
  int update=0;if(c->algorithm==SF_SELF_STAR){double ratio=l->count?(double)b->pos/(l->count*c->width):NAN;update=c->ratio<ratio;c->ratio=ratio;}
  beta_put(c,c->raw,&l->put_last);xor_put(c,end_sign(c->width),l->count==0,l->ld,l->td);
  if(c->algorithm==SF_SELF_STAR){huffman(l->freq,c->raw+1,c->codes);if(update){optimize_positions(&c->lead,l->ld,c->width);optimize_positions(&c->trail,l->td,c->width);}c->write_positions=update;}
+#ifdef TSCB_INSTRUMENT
+ instrument_complete(c);
+#endif
  *bits=b->pos;if(b->pos%8)b->out[b->pos/8]&=(uint8_t)(0xffu<<(8-b->pos%8));
  ++c->blocks;c->active=0;return SF_OK;
 }

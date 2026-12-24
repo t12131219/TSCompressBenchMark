@@ -1,0 +1,506 @@
+--- a/core/algorithms.hpp
++++ b/core/algorithms.hpp
+@@ -13,6 +13,7 @@
+ #include <span>
+ #include <ranges>
+ #include <climits>
++#include <stdexcept>
+ #include <experimental/simd>
+ 
+ /** Computes (bits_per_correction > 0 ? 2^(bits_per_correction-1) - 1 : 0) without the conditional operator. */
+@@ -23,6 +24,41 @@
+ #define CEIL_UINT_DIV(x, y) ((x) / (y) + ((x) % (y) != 0))
+ 
+ namespace pfa::algorithm {
++
++    template<typename T>
++    size_t serialize_coefficients(const std::vector<T>& values, std::ostream& out,
++                                  sdsl::structure_tree_node* node = nullptr,
++                                  const std::string& name = "") {
++        if constexpr (std::is_same_v<T, long double>) {
++            for (T value : values) {
++                __builtin_clear_padding(&value);
++                out.write(reinterpret_cast<const char*>(&value), sizeof(value));
++            }
++            return values.size()*sizeof(T);
++        } else {
++            return sdsl::serialize_vector(values, out, node, name);
++        }
++    }
++
++    inline uint64_t checked_residual(int64_t value, long double prediction, uint8_t bpc) {
++        if (!(prediction >= INT64_MIN && prediction <= INT64_MAX))
++            throw std::range_error("integer prediction");
++        __int128 code = static_cast<__int128>(value) - static_cast<int64_t>(prediction);
++        if (bpc) code += BPC_TO_EPSILON(bpc) + 1;
++        if (code < 0 || code >= (uint64_t{1} << bpc))
++            throw std::range_error("integer residual width");
++        return static_cast<uint64_t>(code);
++    }
++
++    inline int64_t restore_integer(long double prediction, uint64_t code, uint8_t bpc) {
++        if (!(prediction >= INT64_MIN && prediction <= INT64_MAX))
++            throw std::range_error("integer prediction");
++        __int128 value = static_cast<__int128>(static_cast<int64_t>(prediction)) + code;
++        if (bpc) value -= BPC_TO_EPSILON(bpc) + 1;
++        if (value < INT64_MIN || value > INT64_MAX)
++            throw std::range_error("integer recovery");
++        return static_cast<int64_t>(value);
++    }
+ 
+     template<typename poa_t, typename It, typename T, bool quadratic = std::is_same_v<T, typename poa_t::pqa_t>>
+     inline auto make_segment(const T &pa, typename poa_t::convex_polygon_t &g, It begin, It end, uint32_t start_x) {
+--- a/core/float_pfa.hpp
++++ b/core/float_pfa.hpp
+@@ -43,8 +43,8 @@
+ 
+                 auto m = -static_cast<y_t>(p.first);
+ 
+-                auto _uq = p.second + epsilon;
+-                auto _lq = p.second - epsilon;
++                auto _uq = static_cast<__int128>(p.second) + epsilon;
++                auto _lq = static_cast<__int128>(p.second) - epsilon;
+ 
+                 lowerbound_t l{typename convex_polygon_t::segment_t(m, _lq)};
+                 upperbound_t u{typename convex_polygon_t::segment_t(m, _uq)};
+@@ -62,9 +62,9 @@
+                 //constexpr linear(x_t pos, const T1 &m, const T2 &q, const Segment &d_ = Segment{}) : starting_position{pos}, a(m), b{q}, d(d_) {}
+                 constexpr linear(x_t pos, const T1 &m, const T2 &q) : starting_position{pos}, a(m), b{q} {}
+ 
+-                inline y_t operator()(x_t i) const {
++                inline std::conditional_t<std::is_same_v<polygon_t, long double>, long double, y_t> operator()(x_t i) const {
+                     assert(i >= starting_position);
+-                    const double x = i - starting_position;
++                    const std::conditional_t<std::is_same_v<polygon_t, long double>, long double, double> x = i - starting_position;
+                     return std::ceil(a * x + b);
+                 }
+ 
+@@ -236,8 +236,8 @@
+ 
+                 auto m = -std::sqrt(static_cast<polygon_t>(p.first));
+ 
+-                auto _uq = p.second + epsilon;
+-                auto _lq = p.second - epsilon;
++                auto _uq = static_cast<__int128>(p.second) + epsilon;
++                auto _lq = static_cast<__int128>(p.second) - epsilon;
+ 
+                 lowerbound_t l{typename convex_polygon_t::segment_t(m, _lq)};
+                 upperbound_t u{typename convex_polygon_t::segment_t(m, _uq)};
+@@ -259,9 +259,9 @@
+                 //constexpr sqrt(x_t pos0, x_t pos1, const T1 _a, const T2 _b, const Segment &diagonal = Segment{}) : starting_position{pos0}, d{pos1}, a{_a}, b{_b}, _diagonal{diagonal} {}
+                 constexpr sqrt(x_t pos0, x_t pos1, const T1 _a, const T2 _b) : starting_position{pos0}, d{pos1}, a{_a}, b{_b} {}
+ 
+-                inline y_t operator()(x_t i) const {
++                inline std::conditional_t<std::is_same_v<polygon_t, long double>, long double, y_t> operator()(x_t i) const {
+                     assert(i >= starting_position);
+-                    const double x = i - (starting_position - d);
++                    const std::conditional_t<std::is_same_v<polygon_t, long double>, long double, double> x = i - (starting_position - d);
+                     return std::round(a * std::sqrt(x) + b);
+                 }
+ 
+@@ -395,8 +395,8 @@
+ 
+                 typename convex_polygon_t::value_t _uq, _lq;
+ 
+-                _uq = std::log(static_cast<convex_polygon_t::value_t>(p.second + epsilon));
+-                _lq = std::log(static_cast<convex_polygon_t::value_t>(p.second - epsilon));
++                _uq = std::log(static_cast<convex_polygon_t::value_t>(static_cast<__int128>(p.second) + epsilon));
++                _lq = std::log(static_cast<convex_polygon_t::value_t>(static_cast<__int128>(p.second) - epsilon));
+ 
+                 lowerbound_t l{typename convex_polygon_t::segment_t(m, _lq)};
+                 upperbound_t u{typename convex_polygon_t::segment_t(m, _uq)};
+@@ -415,10 +415,10 @@
+                 //constexpr exponential(x_t pos, const T1 _a, const T2 _b, const Segment &d = Segment{}) : starting_position{pos}, a{_a}, b{_b}, _diagonal{d} {}
+                 constexpr exponential(x_t pos, const T1 _a, const T2 _b) : starting_position{pos}, a{_a}, b{_b} {}
+ 
+-                inline y_t operator()(x_t i) const {
++                inline std::conditional_t<std::is_same_v<polygon_t, long double>, long double, y_t> operator()(x_t i) const {
+                     assert(i >= starting_position);
+-                    const double x = i - starting_position;
+-                    return round(b * std::exp(a * x));
++                    const std::conditional_t<std::is_same_v<polygon_t, long double>, long double, double> x = i - starting_position;
++                    return std::round(b * std::exp(a * x));
+                 }
+ 
+                 [[nodiscard]] constexpr static size_t size_in_bits() {
+@@ -589,8 +589,8 @@
+ 
+                 auto m = -static_cast<polygon_t>(p0.first + p.first);
+ 
+-                auto _lq = ((p.second - epsilon) - p0.second) / static_cast<polygon_t>(p.first - p0.first);
+-                auto _uq = ((p.second + epsilon) - p0.second) / static_cast<polygon_t>(p.first - p0.first);
++                auto _lq = ((static_cast<__int128>(p.second) - epsilon) - p0.second) / static_cast<polygon_t>(p.first - p0.first);
++                auto _uq = ((static_cast<__int128>(p.second) + epsilon) - p0.second) / static_cast<polygon_t>(p.first - p0.first);
+ 
+                 lowerbound_t l{typename convex_polygon_t::segment_t(m, _lq)};
+                 upperbound_t u{typename convex_polygon_t::segment_t(m, _uq)};
+@@ -610,9 +610,9 @@
+                 //constexpr quadratic(x_t pos, const T1 _a, const T1 _b, const T2 _c, const Segment &d = Segment{}) : starting_position{pos}, a{_a}, b{_b}, c{_c}, _diagonal{d} {}
+                 constexpr quadratic(x_t pos, const T1 _a, const T1 _b, const T2 _c) : starting_position{pos}, a{_a}, b{_b}, c{_c} {}
+ 
+-                inline y_t operator()(x_t i) const {
++                inline std::conditional_t<std::is_same_v<polygon_t, long double>, long double, y_t> operator()(x_t i) const {
+                     assert(i >= starting_position);
+-                    const double x = (i - 1) - starting_position;
++                    const std::conditional_t<std::is_same_v<polygon_t, long double>, long double, double> x = (i - 1) - starting_position;
+                     return std::ceil(a * x * x + b * x + c);
+                 }
+ 
+--- a/core/NeaTS.hpp
++++ b/core/NeaTS.hpp
+@@ -115,8 +115,11 @@
+                     std::visit([&](auto &&mo) {
+                         auto _y = mo(j + 1);
+                         auto y = *(in_start + j);
+-                        auto err = static_cast<y_t>(y - _y);
+-                        const auto residual = uint64_t(err + (eps + 1));
++                        uint64_t residual;
++                        if constexpr (std::is_same_v<poly, long double>)
++                            residual = pfa::algorithm::checked_residual(y, _y, bpc);
++                        else
++                            residual = uint64_t(static_cast<y_t>(y - _y) + (eps + 1));
+                         sdsl::bits::write_int(residuals.data() + (offset >> 6u), residual, offset & 0x3F,
+                                               bpc);
+                         offset += bpc;
+@@ -425,8 +428,8 @@
+             }
+ 
+             std::reverse(mem_out.begin(), mem_out.end());
+-            //make_residuals(begin, end);
+-            simd_make_residuals(begin);
++            if constexpr (std::is_same_v<poly, long double>) make_residuals(begin, end);
++            else simd_make_residuals(begin);
+         }
+ 
+         template<typename It>
+@@ -474,10 +477,13 @@
+                                                              offset_res & 0x3F, bpc);
+                     offset_res += bpc;
+                     auto y = std::visit([&](auto &&mo) { return mo(j + 1); }, model);
+-                    auto _y = y + residual;
+-                    if (bpc != 0) _y -= static_cast<y_t>(BPC_TO_EPSILON(bpc) + 1);
+-
+-                    *(out_begin + j) = _y;
++                    if constexpr (std::is_same_v<poly, long double>) {
++                        *(out_begin + j) = pfa::algorithm::restore_integer(y, residual, bpc);
++                    } else {
++                        auto _y = y + residual;
++                        if (bpc != 0) _y -= static_cast<y_t>(BPC_TO_EPSILON(bpc) + 1);
++                        *(out_begin + j) = _y;
++                    }
+                 }
+ 
+                 start = end;
+@@ -1297,13 +1303,13 @@
+                     (typename poa_t::approx_fun_t) (type_model), start_pos, s, t0, t1, t2);
+             const auto idx = offset_residual + bpc * (i - start_pos);
+ 
+-            auto residual = static_cast<y_t>(sdsl::bits::read_int(residuals.data() + (idx >> 6u), idx & 0x3F, bpc));
++            auto code = sdsl::bits::read_int(residuals.data() + (idx >> 6u), idx & 0x3F, bpc);
++            auto prediction = std::visit([&](auto &&mo) { return mo(i + 1); }, model);
++            if constexpr (std::is_same_v<poly, long double>)
++                return pfa::algorithm::restore_integer(prediction, code, bpc);
++            auto residual = static_cast<y_t>(code);
+             if (bpc != 0) residual -= static_cast<y_t>(BPC_TO_EPSILON(bpc) + 1);
+-
+-            auto _y = std::visit([&](auto &&mo) { return mo(i + 1); }, model);
+-            //y_t residual = read_field(residuals.data(), offset_residual + bpc * (i - start_pos), bpc);
+-            auto y = _y + residual;
+-            return y;
++            return prediction + residual;
+         }
+ 
+ 
+@@ -1404,14 +1410,14 @@
+             written_bytes += sdsl::serialize(qbv, os, child, "qbv");
+ 
+             written_bytes += sdsl::write_member(coefficients_t0.size(), os, child, "coefficients_t0.size()");
+-            written_bytes += sdsl::serialize_vector(coefficients_t0, os, child, "coefficients_t0");
++            written_bytes += pfa::algorithm::serialize_coefficients(coefficients_t0, os, child, "coefficients_t0");
+ 
+             written_bytes += sdsl::write_member(coefficients_s.size(), os, child, "coefficients_s.size()");
+             written_bytes += sdsl::serialize_vector(coefficients_s, os, child, "coefficients_s");
+ 
+             written_bytes += sdsl::write_member(coefficients_t1.size(), os, child, "coefficients_t1.size()");
+-            written_bytes += sdsl::serialize_vector(coefficients_t1, os, child, "coefficients_t1");
+-            written_bytes += sdsl::serialize_vector(coefficients_t2, os, child, "coefficients_t2");
++            written_bytes += pfa::algorithm::serialize_coefficients(coefficients_t1, os, child, "coefficients_t1");
++            written_bytes += pfa::algorithm::serialize_coefficients(coefficients_t2, os, child, "coefficients_t2");
+ 
+             sdsl::structure_tree::add_size(child, written_bytes);
+             return written_bytes;
+--- a/core/LeaTS.hpp
++++ b/core/LeaTS.hpp
+@@ -74,8 +74,6 @@
+                 auto [bpc, model] = mem_out[i_model];
+                 end = i_model == (mem_out.size() - 1) ? _n : mem_out[i_model + 1].second.get_start();
+ 
+-                int_scalar_t eps = (bpc != 0) ? BPC_TO_EPSILON(bpc) + 1 : 0;
+-                intv_simd_t epsv{eps};
+                 bits_per_correction[i_model] = bpc;
+                 starting_positions[i_model] = start;
+                 auto t = model.parameters();
+@@ -85,31 +83,42 @@
+                 coefficients_t2.emplace_back(t2);
+ 
+                 std::size_t num_residuals = end - start;
+-                intv_simd_t _y, y, error;
+-                auto t1v = floatv_simd_t{t1};
+-                auto t2v = floatv_simd_t{t2};
+-
+-                auto j{0};
+-                for (; j + simd_width <= num_residuals; j += simd_width) {
+-                    y.copy_from(&(*(in_data + j)), stdx::element_aligned);
+-                    _y = stdx::static_simd_cast<intv_simd_t>(stdx::ceil(t1v * (startv + j) + t2v));
+-                    error = (y - _y) + epsv;
+-
+-                    for (auto i{0}; i < simd_width; ++i) {
+-                        auto err = static_cast<uint64_t>(error[i]);
+-                        sdsl::bits::write_int(residuals.data() + (offset_res >> 6u), err, offset_res & 0x3F,
+-                                              bpc);
++                if constexpr (std::is_same_v<poly_t, long double>) {
++                    for (size_t j = 0; j < num_residuals; ++j) {
++                        auto code = pfa::algorithm::checked_residual(*(in_data + j), model(start + j + 1), bpc);
++                        sdsl::bits::write_int(residuals.data() + (offset_res >> 6u), code, offset_res & 0x3F, bpc);
+                         offset_res += bpc;
+                     }
+-                }
+-
+-                for (; j < num_residuals; ++j) {
+-                    auto _y_st = std::ceil((j + 1) * std::get<2>(t) + std::get<3>(t));
+-                    auto y_st = *(in_data + j);
+-
+-                    auto err = static_cast<uint64_t>((y_st - _y_st) + eps);
+-                    sdsl::bits::write_int(residuals.data() + (offset_res >> 6u), err, offset_res & 0x3F, bpc);
+-                    offset_res += bpc;
++                } else {
++                    int_scalar_t eps = (bpc != 0) ? BPC_TO_EPSILON(bpc) + 1 : 0;
++                    intv_simd_t epsv{eps};
++                    intv_simd_t _y, y, error;
++                    auto t1v = floatv_simd_t{t1};
++                    auto t2v = floatv_simd_t{t2};
++
++                    auto j{0};
++                    for (; j + simd_width <= num_residuals; j += simd_width) {
++                        y.copy_from(&(*(in_data + j)), stdx::element_aligned);
++                        _y = stdx::static_simd_cast<intv_simd_t>(stdx::ceil(t1v * (startv + j) + t2v));
++                        error = (y - _y) + epsv;
++
++                        for (auto i{0}; i < simd_width; ++i) {
++                            auto err = static_cast<uint64_t>(error[i]);
++                            sdsl::bits::write_int(residuals.data() + (offset_res >> 6u), err, offset_res & 0x3F,
++                                                  bpc);
++                            offset_res += bpc;
++                        }
++                    }
++
++                    for (; j < num_residuals; ++j) {
++                        auto _y_st = std::ceil((j + 1) * std::get<2>(t) + std::get<3>(t));
++                        auto y_st = *(in_data + j);
++
++                        auto err = static_cast<uint64_t>((y_st - _y_st) + eps);
++                        sdsl::bits::write_int(residuals.data() + (offset_res >> 6u), err, offset_res & 0x3F, bpc);
++                        offset_res += bpc;
++                    }
++
+                 }
+ 
+                 start = end;
+@@ -229,10 +238,13 @@
+                                                              offset_res & 0x3F, bpc);
+                     offset_res += bpc;
+                     auto y = model(j + 1);
+-                    auto _y = y + residual;
+-                    if (bpc != 0) _y -= static_cast<y_t>(BPC_TO_EPSILON(bpc) + 1);
+-
+-                    *(out_begin + j) = _y;
++                    if constexpr (std::is_same_v<poly_t, long double>) {
++                        *(out_begin + j) = pfa::algorithm::restore_integer(y, residual, bpc);
++                    } else {
++                        auto _y = y + residual;
++                        if (bpc != 0) _y -= static_cast<y_t>(BPC_TO_EPSILON(bpc) + 1);
++                        *(out_begin + j) = _y;
++                    }
+                 }
+ 
+                 start = end;
+@@ -369,6 +381,8 @@
+ 
+             auto residual = sdsl::bits::read_int(residuals.data() + (idx >> 6u), idx & 0x3F, bpc);
+             auto _y = model(i + 1);
++            if constexpr (std::is_same_v<poly_t, long double>)
++                return pfa::algorithm::restore_integer(_y, residual, bpc);
+             auto y = _y + residual;
+             if (bpc != 0) y -= static_cast<y_t>(BPC_TO_EPSILON(bpc) + 1);
+             return y;
+@@ -516,14 +530,14 @@
+             written_bytes += sdsl::serialize(qbv, os, child, "qbv");
+ 
+             written_bytes += sdsl::write_member(coefficients_t0.size(), os, child, "coefficients_t0.size()");
+-            written_bytes += sdsl::serialize_vector(coefficients_t0, os, child, "coefficients_t0");
++            written_bytes += pfa::algorithm::serialize_coefficients(coefficients_t0, os, child, "coefficients_t0");
+ 
+             written_bytes += sdsl::write_member(coefficients_s.size(), os, child, "coefficients_s.size()");
+             written_bytes += sdsl::serialize_vector(coefficients_s, os, child, "coefficients_s");
+ 
+             written_bytes += sdsl::write_member(coefficients_t1.size(), os, child, "coefficients_t1.size()");
+-            written_bytes += sdsl::serialize_vector(coefficients_t1, os, child, "coefficients_t1");
+-            written_bytes += sdsl::serialize_vector(coefficients_t2, os, child, "coefficients_t2");
++            written_bytes += pfa::algorithm::serialize_coefficients(coefficients_t1, os, child, "coefficients_t1");
++            written_bytes += pfa::algorithm::serialize_coefficients(coefficients_t2, os, child, "coefficients_t2");
+ 
+             sdsl::structure_tree::add_size(child, written_bytes);
+             return written_bytes;
+@@ -687,8 +701,8 @@
+             offset_residuals_ef.serialize(os);
+             bits_per_correction.serialize(os);
+             sdsl::write_member(coefficients_t1.size(), os);
+-            sdsl::serialize_vector(coefficients_t1, os);
+-            sdsl::serialize_vector(coefficients_t2, os);
++            pfa::algorithm::serialize_coefficients(coefficients_t1, os);
++            pfa::algorithm::serialize_coefficients(coefficients_t2, os);
+             return static_cast<size_t>(os.tellp() - before);
+         }
+         static compressor load(std::istream &is) {
+--- a/src/codec.cpp
++++ b/src/codec.cpp
+@@ -8,6 +8,7 @@
+ #include <iomanip>
+ #include <iostream>
+ #include <memory>
++#include <limits>
+ #include <optional>
+ #include <sstream>
+ #include <stdexcept>
+@@ -18,8 +19,9 @@
+ 
+ namespace neats {
+ namespace {
+-using Nonlinear = pfa::neats::compressor<uint32_t,int64_t,double,double,double>;
+-using Linear = pfa::leats::compressor<uint32_t,int64_t,double,double,double>;
++using Nonlinear = pfa::neats::compressor<uint32_t,int64_t,long double,long double,long double>;
++using Linear = pfa::leats::compressor<uint32_t,int64_t,long double,long double,long double>;
++static_assert(std::numeric_limits<long double>::digits >= 64);
+ constexpr uint64_t count_limit = UINT32_MAX / 32;
+ static_assert(std::endian::native == std::endian::little && sizeof(size_t) == 8);
+ 
+@@ -87,11 +89,11 @@
+         require(values.size() == n && values.back()+1 == u, "invalid EF universe");
+         return values;
+     }
+-    std::vector<double> coefficients(uint64_t n, bool narrow=false) {
+-        require(n <= (bytes.size()-pos)/(narrow?4:8), "invalid coefficient count");
+-        std::vector<double> values; values.reserve(n);
++    std::vector<long double> coefficients(uint64_t n, bool wide, bool narrow=false) {
++        require(n <= (bytes.size()-pos)/(wide?sizeof(long double):narrow?4:8), "invalid coefficient count");
++        std::vector<long double> values; values.reserve(n);
+         for (uint64_t i=0; i<n; ++i) {
+-            double v=narrow?double(get<float>()):get<double>(); require(std::isfinite(v), "nonfinite coefficient"); values.push_back(v);
++            long double v=wide?get<long double>():narrow?double(get<float>()):get<double>(); require(std::isfinite(v), "nonfinite coefficient"); values.push_back(v);
+         }
+         return values;
+     }
+@@ -117,7 +119,8 @@
+             require(offsets[k]-previous==(end-starts[k])*widths.get(k), "invalid residual offset");
+         }
+         std::vector<uint64_t> types(m,0), shifts;
+-        std::vector<double> t0;
++        const bool wide=!narrow;
++        std::vector<long double> t0;
+         if (algo==Algorithm::NeaTS) {
+             auto a=vec(1), b=vec(1), q=vec(1);
+             require(a.bits==m && b.bits==m && q.bits==m, "invalid model vector");
+@@ -127,12 +130,13 @@
+                 nq+=types[k]==2; ns+=types[k]==3;
+                 require(q.get(k)==unsigned(types[k]==2), "invalid model rank");
+             }
+-            require(get<uint64_t>()==nq, "invalid quadratic count"); t0=coefficients(nq,narrow);
++            require(get<uint64_t>()==nq, "invalid quadratic count"); t0=coefficients(nq,wide,narrow);
+             require(get<uint64_t>()==ns, "invalid radical count");
+             for (uint64_t k=0;k<ns;++k) shifts.push_back(get<uint32_t>());
+         }
+         require(get<uint64_t>()==m, "invalid coefficient count");
+-        const auto t1=coefficients(m,narrow), t2=coefficients(m,narrow&&algo==Algorithm::LeaTS);
++        const auto t1=coefficients(m,wide,narrow), t2=coefficients(m,wide,narrow&&algo==Algorithm::LeaTS);
++        if(wide)return n; // Wide scalar evaluation checks each prediction and residual.
+         uint64_t qi=0, si=0;
+         for(uint64_t k=0;k<m;++k) {
+             const double len=(k+1==m?n:starts[k+1])-starts[k];
+@@ -148,7 +152,7 @@
+             }
+             double bound=std::abs(t2[k])+std::abs(t1[k])*len;
+             if(types[k]==1) {
+-                const double exp_bound=std::max(t1[k],0.0)*len;
++                const double exp_bound=std::max(t1[k],0.0L)*len;
+                 bound=exp_bound>100 ? INFINITY : std::abs(t2[k])*std::exp(exp_bound);
+             } else if(types[k]==2) bound+=std::abs(t0[qi++])*len*len;
+             else if(types[k]==3) bound=std::abs(t2[k])+std::abs(t1[k])*std::sqrt(len+shifts[si++]);
+@@ -175,9 +179,21 @@
+ }
+ template<class Core> std::vector<uint8_t> encode_configured(std::span<const int64_t> values, Configuration c){
+  auto n=values.size();std::ostringstream os(std::ios::binary);
+- std::array<uint8_t,8> h{'N','T','I','2',uint8_t(c.algorithm),c.coefficient_bits,c.max_bpc,uint8_t((!n?1:0)|(c.model_cost_only?2:0))};
++ std::array<uint8_t,8> h{'N','T','I','3',uint8_t(c.algorithm),c.coefficient_bits,c.max_bpc,uint8_t((!n?1:0)|(c.model_cost_only?2:0))};
+  os.write((const char*)h.data(),h.size());
+- if(n){auto core=make_core<Core>(c);core.partitioning(values.begin(),values.end());core.serialize(os);}
++ if(n){
++  auto core=make_core<Core>(c);
++  try { core.partitioning(values.begin(),values.end()); }
++  catch(const std::range_error&) {
++   // A fitted model can round beyond the selected residual width.
++   h[7]|=4;
++   std::vector<uint8_t> raw(h.begin(),h.end());
++   auto first=reinterpret_cast<const uint8_t*>(values.data());
++   raw.insert(raw.end(),first,first+values.size_bytes());
++   return raw;
++  }
++  core.serialize(os);
++ }
+  auto str=os.str();return {str.begin(),str.end()};
+ }
+ }
+@@ -191,12 +207,18 @@
+ }
+ struct Loaded::Impl {
+  using Storage=std::variant<std::monostate,std::unique_ptr<Nonlinear>,std::unique_ptr<Nonlinear32>,std::unique_ptr<Linear>,std::unique_ptr<Linear32>>;
+- Storage core_storage;Configuration cfg;uint64_t n=0;
++ Storage core_storage;std::vector<int64_t> raw;Configuration cfg;uint64_t n=0;
+  Execution execution{DecodeBackend::Scalar,1,0};
+  explicit Impl(std::span<const uint8_t> bytes,uint64_t max_values){
+-  require(bytes.size()>=8&&!memcmp(bytes.data(),"NTI2",4),"integer frame header");
++  require(bytes.size()>=8&&!memcmp(bytes.data(),"NTI3",4),"integer frame header");
+   cfg={Algorithm(bytes[4]),bytes[6],bytes[5],bool(bytes[7]&2)};
+-  config_check(cfg);require(bytes[7]<=3,"configured flags");
++  config_check(cfg);require(bytes[7]<=6 && !(bytes[7]&1 && bytes[7]&4),"configured flags");
++  if(bytes[7]&4){
++   auto body=bytes.subspan(8);
++   n=body.size()/sizeof(int64_t);
++   require(n && n<=max_values && n<=count_limit && n*sizeof(int64_t)==body.size(),"raw integer count");
++   raw.resize(n);std::memcpy(raw.data(),body.data(),body.size());return;
++  }
+   if(bytes[7]&1)require(bytes.size()==8,"empty trailing bytes");
+   else {Cursor cursor{bytes,8};n=cursor.core(cfg.algorithm,max_values,cfg.coefficient_bits==32,true);require(cursor.pos==bytes.size(),"configured trailing bytes");}
+   if(!n)return;
+@@ -208,14 +230,21 @@
+  template<class F> void visit(F function){std::visit([&](auto& ptr){using T=std::decay_t<decltype(ptr)>;if constexpr(!std::is_same_v<T,std::monostate>)function(*ptr);},core_storage);}
+  std::vector<int64_t> query(std::span<const uint32_t> indices,bool indexed,uint32_t start,uint32_t end,DecodeBackend backend,bool full){
+   const size_t count=full?n:indexed?indices.size():end-start;std::vector<int64_t> result(count,0);
++  if(!raw.empty()){
++   for(size_t j=0;j<count;++j)result[j]=raw[indexed?indices[j]:start+j];
++   execution.native_calls++;return result;
++  }
+   visit([&](auto& core){using T=std::decay_t<decltype(core)>;
+    if(indexed){for(size_t j=0;j<indices.size();++j)result[j]=core[indices[j]];}
++   else if constexpr(std::is_same_v<T,Nonlinear>||std::is_same_v<T,Linear>)
++    core.decompress(result.begin(),result.end());
+    else if(full){if(backend==DecodeBackend::SIMD)core.simd_decompress(result.data());else core.decompress(result.begin(),result.end());}
+-   else if constexpr(std::is_same_v<T,Nonlinear>||std::is_same_v<T,Nonlinear32>)core.simd_scan(start,end,result.data());
++   else if constexpr(std::is_same_v<T,Nonlinear32>)core.simd_scan(start,end,result.data());
+   });execution.native_calls+=(indexed?indices.size():1);return result;
+  }
+  std::vector<int64_t> run_integer(std::span<const uint32_t> indices,bool indexed,uint32_t start,uint32_t end,DecodeBackend backend,bool full){
+   require(backend==DecodeBackend::Scalar||backend==DecodeBackend::SIMD,"decode backend");require(start<=end&&end<=n,"range bounds");for(auto idx:indices)require(idx<n,"index bounds");
++  require(cfg.coefficient_bits!=64||backend==DecodeBackend::Scalar,"wide models require scalar decode");
+   require(full||indexed||(cfg.algorithm==Algorithm::NeaTS&&backend==DecodeBackend::SIMD),"range scan requires NeaTS SIMD");
+   execution={backend,uint32_t(backend==DecodeBackend::SIMD?std::experimental::native_simd<int64_t>::size():1),0};
+   if(!n||(indexed&&indices.empty())||(!full&&!indexed&&start==end))return {};

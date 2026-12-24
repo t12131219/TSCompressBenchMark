@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner.execute import check, prepare, recover, run
+from tscb.runner.execute import check, prepare, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,7 +17,7 @@ class ActsdTests(unittest.TestCase):
             run(ROOT, ROOT/'examples/actsd-parameters.json', work/'run')
             frame = work/'run/frame.bin'
             original = frame.read_bytes()
-            app = ROOT/'bin/basebench'
+            app = ROOT/'bin/tscb'
             info = json.loads(subprocess.check_output([app, 'inspect', '--frame', frame]))
             self.assertEqual(len(info['containers']), 5)
             self.assertEqual(info['rows'], sum(s['count'] for c in info['containers'] for s in c))
@@ -37,7 +37,7 @@ class ActsdTests(unittest.TestCase):
             work = Path(tmp)
             run(ROOT, ROOT/'examples/actsd-parameters.json', work/'run')
             frame = work/'run/frame.bin'
-            app = ROOT/'bin/basebench'
+            app = ROOT/'bin/tscb'
             info = json.loads(subprocess.check_output([app, 'inspect', '--frame', frame]))
             container = info['containers'][-1]
             output = work/'segment.bin'
@@ -62,7 +62,7 @@ class ActsdTests(unittest.TestCase):
             config.write_text(json.dumps(dict(selection=88, input={'source': source}, repetitions=1)))
             out = work/'run'
             run(ROOT, config, out)
-            info = json.loads(subprocess.check_output([ROOT/'bin/basebench', 'inspect', '--frame', out/'frame.bin']))
+            info = json.loads(subprocess.check_output([ROOT/'bin/tscb', 'inspect', '--frame', out/'frame.bin']))
             self.assertEqual(info, {'rows': 0, 'containers': []})
             values = work/'values.bin'
             result = recover(ROOT, out, values)
@@ -135,8 +135,8 @@ class ActsdTests(unittest.TestCase):
             self.assertEqual((stats['phi'], stats['theta'], stats['containers']), (25, 20, 5))
             self.assertGreater(stats['timestamp_bytes'], 0)
             self.assertEqual((work/'pair/frame.bin').read_bytes()[:4], b'ACTS')
-            cfg.write_text(json.dumps({**doc, 'version': 'basebench-v1'}))
-            with self.assertRaisesRegex(ValueError, "does not provide version 'basebench-v1'"):
+            cfg.write_text(json.dumps({**doc, 'version': 'tscb-v1'}))
+            with self.assertRaisesRegex(ValueError, "does not provide version 'tscb-v1'"):
                 check(cfg, ROOT)
             cfg.write_text(json.dumps(doc))
             for invalid in ({'sfc': 'linear'}, {'theta': -1}, {'block_rows': -1}, {'seg_fallback': 2}, {'pair_order': [1, 0]}, {'time_unit': 'unix_milliseconds'}):
@@ -160,7 +160,7 @@ class ActsdTests(unittest.TestCase):
                 window = prepare(cfg)[1]
                 record = run(ROOT, cfg, work / 'run')
                 out = work / 'restored.bin'
-                restored = json.loads(subprocess.check_output([ROOT/'bin/basebench', 'recover', '--run', work/'run',
+                restored = json.loads(subprocess.check_output([ROOT/'bin/tscb', 'recover', '--run', work/'run',
                                                                  '--output', out], cwd=work))
                 expected = ['codec_decode', 'copy_decoded_values']
                 if timed:

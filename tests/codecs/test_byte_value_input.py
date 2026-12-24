@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from basebench.runner.execute import BYTE_SELECTIONS, check, recover, run
+from tscb.runner.execute import BYTE_SELECTIONS, check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'datasets/codec-input-fixtures-v2'
@@ -92,7 +92,7 @@ class ByteValueInputTests(unittest.TestCase):
             self.assertEqual((work / 'restored.bin').read_bytes(), struct.pack('<HH', 256, 1025))
 
     def test_byte_models_train_on_the_same_typed_and_raw_windows(self):
-        from basebench.runner.series import train
+        from tscb.runner.series import train
 
         with tempfile.TemporaryDirectory() as temp, (FIXTURES / 'float64-4var-clean-05mb.csv').open() as stream:
             work = Path(temp)
@@ -151,7 +151,7 @@ class ByteValueInputTests(unittest.TestCase):
                     self.assertEqual((work / 'restored.bin').read_bytes(), values[split:])
 
     def test_byte_training_rejects_incompatible_options(self):
-        from basebench.runner.series import train
+        from tscb.runner.series import train
 
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)

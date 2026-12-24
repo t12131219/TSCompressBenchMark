@@ -7,8 +7,8 @@ import unittest
 
 from unittest.mock import patch
 
-from basebench.runner import timed_models
-from basebench.runner.execute import recover, run
+from tscb.runner import timed_models
+from tscb.runner.execute import recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,7 +44,7 @@ class PmcTimeTests(unittest.TestCase):
                         self.assertEqual(stage['scope'], 'adapter')
                 source.unlink()
                 restored = work/'values.bin'
-                result = json.loads(subprocess.check_output([ROOT/'bin/basebench','recover','--run',output,
+                result = json.loads(subprocess.check_output([ROOT/'bin/tscb','recover','--run',output,
                                                               '--output',restored], cwd=work))
                 self.assertEqual(restored.read_bytes(), struct.pack('<5'+width, -9, -9, 2, 2, 9))
                 self.assertEqual(Path(result['time_axis_output']).read_bytes(), ticks)
@@ -98,7 +98,7 @@ class PmcTimeTests(unittest.TestCase):
                             self.assertEqual(forward[name][key], reverse[name][key])
 
     def test_single_timestamp_preserves_signed_zero(self):
-        from basebench.runner.timed_models import Codec
+        from tscb.runner.timed_models import Codec
         codec = Codec(ROOT, '60')
         values, ticks = struct.pack('<f', -0.0), struct.pack('<q', -3)
         wire = codec.encode(values, 1, 'float32', ticks, {'epsilon':0}).data
@@ -106,7 +106,7 @@ class PmcTimeTests(unittest.TestCase):
         self.assertEqual((result.data, time_axis), (values, ticks))
 
     def test_float32_tolerance_above_1e20(self):
-        from basebench.runner.timed_models import Codec, options
+        from tscb.runner.timed_models import Codec, options
         scale = 2. ** 100
         values = struct.pack('<3f', -scale, scale, 8 * scale)
         ticks = struct.pack('<3q', 4, 4, 2)

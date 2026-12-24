@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner import lz4_continuation, native
+from tscb.runner import lz4_continuation, native
 
-from basebench.runner.execute import check, recover, run
-from basebench.runner.lz4_continuation import Codec, HEADER, ENTRY, index, options
+from tscb.runner.execute import check, recover, run
+from tscb.runner.lz4_continuation import Codec, HEADER, ENTRY, index, options
 
 ROOT = Path(__file__).resolve().parents[2]
 

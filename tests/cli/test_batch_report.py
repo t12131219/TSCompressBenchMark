@@ -14,7 +14,7 @@ class BatchReportTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.work = Path(work.name)
-        self.env = {key: value for key, value in os.environ.items() if not key.startswith('BASEBENCH_')}
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith('TSCB_')}
 
     def command(self, program, *args, env=None, success=True):
         result = subprocess.run([ROOT / program, *map(str, args)], cwd=self.work, text=True, capture_output=True,
@@ -46,7 +46,7 @@ class BatchReportTests(unittest.TestCase):
         (self.work / 'records.json').write_text(json.dumps({'status': 'passed', 'cases': cases}))
         args = ('report', '--run', self.work, '--metrics', 'cr,encode_mb_s,payload_bytes,delivery_bytes,rmse,mae,acf_mae,stage_layout_ms',
                 '--sort-by', 'encode_mb_s:desc', '--group-by', 'dataset,dtype')
-        self.command('bin/basebench', *args, '--output', 'compare.csv')
+        self.command('bin/tscb', *args, '--output', 'compare.csv')
         with (self.work / 'compare.csv').open(newline='') as file:
             rows = list(csv.DictReader(file))
         self.assertEqual([row['case'] for row in rows], ['fast', 'slow', 'unavailable', 'timed', 'lossy'])
@@ -54,7 +54,7 @@ class BatchReportTests(unittest.TestCase):
                                                   'stage_layout_ms', 'stage_layout_encode_ms', 'stage_layout_decode_ms')],
                          ['2.5', '12.0', '20', '40', '0.125', '', '', '3.0', '2.0', '1.0'])
         self.assertEqual((rows[2]['cr'], rows[2]['reason']), ('', 'No compatible input'))
-        self.command('bin/basebench', *args, '--output', 'compare.md', '--format', 'md')
+        self.command('bin/tscb', *args, '--output', 'compare.md', '--format', 'md')
         markdown = (self.work / 'compare.md').read_text()
         self.assertEqual(markdown.count('### dataset: example, dtype: float64'), 3)
         self.assertIn(r'Codec \| Example', markdown)
@@ -62,8 +62,8 @@ class BatchReportTests(unittest.TestCase):
         self.assertIn('dtype: float64;float32, time_delivery: T+V', markdown)
         self.assertIn('quality_type: bounded-error', markdown)
         for key, value in [('--metrics', 'cr,missing'), ('--sort-by', 'missing'), ('--sort-by', 'cr:up'), ('--group-by', 'dataset,missing')]:
-            failed = self.command('bin/basebench', 'report', '--run', self.work, '--output', 'invalid', key, value, success=False)
-            self.assertIn('basebench:', failed.stderr)
+            failed = self.command('bin/tscb', 'report', '--run', self.work, '--output', 'invalid', key, value, success=False)
+            self.assertIn('tscb:', failed.stderr)
             self.assertFalse((self.work / 'invalid').exists())
 
     def test_scripts_use_environment_and_write_report_after_run(self):
@@ -78,8 +78,8 @@ class BatchReportTests(unittest.TestCase):
                 self.assertIn(case, result.stdout)
         result = self.command(directory + 'by-dataset.sh', '--selection', '1', '--max-rows', '8',
                               '--format=md', '--progress', 'off',
-                              env={'BASEBENCH_MAX_ROWS': '6', 'BASEBENCH_OUTPUT': 'result',
-                                   'BASEBENCH_FORMAT': 'csv', 'BASEBENCH_METRICS': 'cr,rmse'})
+                              env={'TSCB_MAX_ROWS': '6', 'TSCB_OUTPUT': 'result',
+                                   'TSCB_FORMAT': 'csv', 'TSCB_METRICS': 'cr,rmse'})
         self.assertIn('"rows": 8', result.stdout)
         report = (self.work / 'result/compare.md').read_text()
         self.assertIn('| cr | rmse |', report)
@@ -87,14 +87,14 @@ class BatchReportTests(unittest.TestCase):
         self.assertFalse((self.work / 'result/compare.csv').exists())
 
     def test_table_metrics_include_independent_recovery(self):
-        from basebench.report import TABLE_METRICS
+        from tscb.report import TABLE_METRICS
 
         (self.work / 'values.csv').write_text('a,b,c\n' + ''.join(f'{i},{-i},{2*i}\n' for i in range(35)))
         config = {'selection': 1, 'repetitions': 1, 'input': {'source': {
             'path': 'values.csv', 'format': 'csv', 'header': True, 'dtype': 'float32'}}}
         (self.work / 'config.json').write_text(json.dumps(config))
         (self.work / 'suite.json').write_text(json.dumps({'cases': [{'name': 'table', 'config': 'config.json'}]}))
-        self.command('bin/basebench', 'suite', '--config', 'suite.json', '--output', 'run', '--verify-delivery', '--progress', 'off')
+        self.command('bin/tscb', 'suite', '--config', 'suite.json', '--output', 'run', '--verify-delivery', '--progress', 'off')
         record = json.loads((self.work / 'run/table/records.json').read_text())
         recovery = json.loads((self.work / 'run/table/recovery.json').read_text())
         expected = {field: record['performance'][field] for field in TABLE_METRICS[:3]}
@@ -113,7 +113,7 @@ class BatchReportTests(unittest.TestCase):
                          record['input_bytes'] * 1e9 / expected['table_run_wall_ns'])
 
         def report(name, *options):
-            self.command('bin/basebench', 'report', '--run', 'run', '--output', name, *options)
+            self.command('bin/tscb', 'report', '--run', 'run', '--output', name, *options)
             with (self.work / name).open(newline='') as stream:
                 return next(csv.DictReader(stream))
 
@@ -136,6 +136,6 @@ class BatchReportTests(unittest.TestCase):
                                              stage('split', 3, 1), stage('execute', 40, 0, scope='framework_execution')]}}
         (self.work / 'records.json').write_text(json.dumps(record))
         field = 'table_framework_forward_ns_sum'
-        self.command('bin/basebench', 'report', '--run', '.', '--output', 'overhead.csv', '--metrics', field)
+        self.command('bin/tscb', 'report', '--run', '.', '--output', 'overhead.csv', '--metrics', field)
         with (self.work / 'overhead.csv').open(newline='') as stream:
             self.assertEqual(next(csv.DictReader(stream))[field], '14')

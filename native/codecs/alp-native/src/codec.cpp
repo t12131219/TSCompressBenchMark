@@ -1,4 +1,7 @@
 #include "alp_native.h"
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <cfenv>
@@ -91,6 +94,13 @@ uint64_t time_ns(clockid_t clock) {
     clock_gettime(clock,&ts);
     return uint64_t(ts.tv_sec)*1000000000u+uint64_t(ts.tv_nsec);
 }
+#ifdef TSCB_INSTRUMENT
+struct AlpCounters {
+    uint64_t alp_groups, rd_groups, coded_vectors, exceptions_sum, raw_fallback_vectors;
+    uint64_t total_values, alp_vectors, alprd_vectors;
+};
+static thread_local AlpCounters instrument;
+#endif
 template<class T> writer encode(const void *input,size_t count,alpn_mode mode,alpn_stats &stats,
                                  alpn_tail_stats *tail_stats) {
     using S=typename workspace<T>::S; using U=typename workspace<T>::U;
@@ -152,6 +162,10 @@ template<class T> writer encode(const void *input,size_t count,alpn_mode mode,al
                 result.packed(w.packed_left.data(),128*st.left_bit_width);
                 for(unsigned j=0;j<ex;++j) { result.word(w.rd_exceptions[j]); result.word(w.positions[j]); }
             }
+#ifdef TSCB_INSTRUMENT
+            instrument.exceptions_sum += ex;
+            if(rd) ++instrument.alprd_vectors; else ++instrument.alp_vectors;
+#endif
             ++stats.coded_vectors;
         }
         if(rd) ++stats.rd_groups; else ++stats.alp_groups;
@@ -270,6 +284,15 @@ alpn_status alpn_compress(const void *values,size_t count,unsigned width,alpn_mo
     void *dst,size_t capacity,size_t *written,alpn_stats *stats) {
     return alpn_compress_ex(values,count,width,mode,dst,capacity,written,stats,nullptr);
 }
+#ifdef TSCB_INSTRUMENT
+static thread_local AlpCounters last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(alp_groups) "," BB_INSTRUMENT_FIELD(rd_groups) "," BB_INSTRUMENT_FIELD(coded_vectors) "," BB_INSTRUMENT_FIELD(exceptions_sum) "," BB_INSTRUMENT_FIELD(raw_fallback_vectors) ","
+    BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(alp_vectors) ","
+    BB_INSTRUMENT_FIELD(alprd_vectors) "," BB_INSTRUMENT_FIELD(exception_count) "}",
+    last_instrument.alp_groups, last_instrument.rd_groups, last_instrument.coded_vectors, last_instrument.exceptions_sum, last_instrument.raw_fallback_vectors,
+    last_instrument.total_values, last_instrument.alp_vectors, last_instrument.alprd_vectors,
+    last_instrument.exceptions_sum)
+#endif
 alpn_status alpn_compress_ex(const void *values,size_t count,unsigned width,alpn_mode mode,
     void *dst,size_t capacity,size_t *written,alpn_stats *stats,alpn_tail_stats *tail_stats) {
     if(written) *written=0;
@@ -280,9 +303,20 @@ alpn_status alpn_compress_ex(const void *values,size_t count,unsigned width,alpn
            (mode!=ALPN_AUTO && mode!=ALPN_RD)) fail(ALPN_INVALID,"invalid compression arguments");
         if(std::fegetround()!=FE_TONEAREST) fail(ALPN_INVALID,"compression requires FE_TONEAREST");
         alpn_stats s{};
+#ifdef TSCB_INSTRUMENT
+        // This wire format always codes each vector as ALP or ALP-RD.
+        instrument = {};
+        instrument.total_values = count;
+#endif
         writer stream=width==32?encode<float>(values,count,mode,s,tail_stats):encode<double>(values,count,mode,s,tail_stats);
         if(stream.data.size()>capacity) fail(ALPN_NOSPACE,"compressed output buffer too small");
         if(!stream.data.empty()) std::memcpy(dst,stream.data.data(),stream.data.size());
+#ifdef TSCB_INSTRUMENT
+        instrument.alp_groups = s.alp_groups;
+        instrument.rd_groups = s.rd_groups;
+        instrument.coded_vectors = s.coded_vectors;
+        last_instrument = instrument;
+#endif
         *written=stream.data.size(); if(stats) *stats=s;
     });
 }

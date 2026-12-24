@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner import tsx
-from basebench.runner.execute import check, prepare, run
+from tscb.runner import tsx
+from tscb.runner.execute import check, prepare, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -53,7 +53,7 @@ class NativeOperations(unittest.TestCase):
                     self.assertTrue(batch_result['recovery_exact'])
                     self.assertEqual((online / 'frame.bin').read_bytes(), (batch / 'frame.bin').read_bytes())
                     output = root / f'{example}.bin'
-                    subprocess.run([ROOT / 'bin/basebench', 'recover', '--run', online, '--output', output],
+                    subprocess.run([ROOT / 'bin/tscb', 'recover', '--run', online, '--output', output],
                                    check=True, capture_output=True)
                     self.assertEqual(output.read_bytes(), src.column(0))
 
@@ -73,7 +73,7 @@ class NativeOperations(unittest.TestCase):
                     self.assertEqual(seek['observed_row'], 31)
                     self.assertEqual(result['start_time_bytes'], len(inp.start_axis or b''))
                     output = root / f'{example}.bin'
-                    subprocess.run([ROOT / 'bin/basebench', 'recover', '--run', resumed, '--output', output],
+                    subprocess.run([ROOT / 'bin/tscb', 'recover', '--run', resumed, '--output', output],
                                    check=True, capture_output=True)
                     self.assertEqual(output.read_bytes(), inp.column(0))
                     self.assertEqual(output.with_suffix('.bin.time.bin').read_bytes(), inp.time_axis)
@@ -97,7 +97,7 @@ class NativeOperations(unittest.TestCase):
             spec = dict(format='csv', path=str(source), header=True, columns=['v'], dtype='float64',
                         time=dict(column='t', unit='unix_ms'))
             cfg = work/'config.json'
-            app = ROOT/'bin/basebench'
+            app = ROOT/'bin/tscb'
             for split in (1, 2):
                 doc = dict(selection=7, repetitions=1, input=dict(source=spec, max_rows=split))
                 cfg.write_text(json.dumps(doc))
@@ -136,7 +136,7 @@ class NativeOperations(unittest.TestCase):
             source.write_text('t,st,v\n105,90,2.0\n105,90,3.0\n')
             spec['start_time'] = dict(column='st', unit='unix_ms')
             config.write_text(json.dumps(doc))
-            app = ROOT/'bin/basebench'
+            app = ROOT/'bin/tscb'
             result = json.loads(subprocess.check_output([app, 'append', '--run', prefix, '--config', config, '--output', output]))
             self.assertEqual((result['rows'], result['appended_rows']), (4, 2))
             self.assertEqual((prefix/'frame.bin').read_bytes(), before)
@@ -148,7 +148,7 @@ class NativeOperations(unittest.TestCase):
             self.assertEqual(Path(recovered['start_time_output']).read_bytes(), struct.pack('<4q', 0, 0, 90, 90))
 
     def test_gorilla_empty_saved_chunk(self):
-        app = ROOT / 'bin/basebench'
+        app = ROOT / 'bin/tscb'
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for selection, header in ((7, 'time,value'), (8, 'time,value'), (8, 'time,value,start')):
@@ -203,7 +203,7 @@ class NativeOperations(unittest.TestCase):
                     first, second = struct.unpack_from('<2q', window.time_axis)
                     last = struct.unpack_from('<q', window.time_axis, len(window.time_axis)-8)[0]
                     cfg.unlink()
-                    app = ROOT/'bin/basebench'
+                    app = ROOT/'bin/tscb'
                     args = [app, 'seek', '--run', out]
                     for target in (second, first, last+1):
                         args += ['--at-unix-ms', str(target)]

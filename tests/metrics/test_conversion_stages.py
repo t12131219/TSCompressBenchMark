@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.report import write
-from basebench.runner import corad, native, neats, series, table, tsx
-from basebench.inputs.assessment import ReadError
-from basebench.inputs.typed_input import digest
-from basebench.runner.execute import prepare, recover, run
+from tscb.report import write
+from tscb.runner import corad, native, neats, series, table, tsx
+from tscb.inputs.assessment import ReadError
+from tscb.inputs.typed_input import digest
+from tscb.runner.execute import prepare, recover, run
 from tests.codecs.test_native_operations import ROOT, config_from_example
 from tests.codecs.test_npy_xor_words import WORDS, write_window
 
@@ -306,7 +306,7 @@ class ConversionStages(unittest.TestCase):
                     record = run(ROOT, cfg, target)
                     restored = root / (example + '.bin')
                     report = json.loads(subprocess.check_output([
-                        ROOT / 'bin/basebench', 'recover', '--run', target, '--output', restored]))
+                        ROOT / 'bin/tscb', 'recover', '--run', target, '--output', restored]))
                     stages = {s['name']: s for s in report['performance']['stages']}
                     self.assertEqual(set(stages), names | {'codec_decode'})
                     reference = {s['name']: s for s in record['performance']['stages'] if s['direction'] == 'reverse'}
@@ -381,7 +381,7 @@ class ConversionStages(unittest.TestCase):
                     record = run(ROOT, cfg, directory)
                     target = root / (example + '.bin')
                     receipt = json.loads(subprocess.check_output([
-                        ROOT / 'bin/basebench', 'recover', '--run', directory, '--output', target]))
+                        ROOT / 'bin/tscb', 'recover', '--run', directory, '--output', target]))
                     stages = {item['name']: item for item in receipt['performance']['stages']}
                     codec = stages['codec_decode']
                     self.assertEqual(codec['scope'], 'native_codec')
@@ -421,7 +421,7 @@ class ConversionStages(unittest.TestCase):
                         self.assertEqual(len(Path(receipt['time_axis_output']).read_bytes()), 8 * receipt['rows'])
 
     def test_byte_recovery_separates_codec_from_dictionary_and_framing(self):
-        from basebench.runner.series import train
+        from tscb.runner.series import train
 
         output_stages = {'byte_block_output_buffer', 'byte_block_copy_output'}
         extended = {'dictionary_frame_unpack', 'native_context_initialize',
@@ -463,7 +463,7 @@ class ConversionStages(unittest.TestCase):
                         model.unlink()
                     output = work / (name + '.bin')
                     receipt = json.loads(subprocess.check_output([
-                        ROOT / 'bin/basebench', 'recover', '--run', target, '--output', output]))
+                        ROOT / 'bin/tscb', 'recover', '--run', target, '--output', output]))
                     self.assertEqual(output.read_bytes(), prepare(cfg)[1].values)
                     observed = {stage['name']: stage for stage in receipt['performance']['stages']}
                     self.assertEqual(set(observed), {'codec_decode'} | expected_stages)

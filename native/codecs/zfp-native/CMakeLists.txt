@@ -47,4 +47,4 @@ if(ZN_WITH_OPENMP)
 endif()
 
 
-set_target_properties(zfp_native_c PROPERTIES OUTPUT_NAME basebench_zfp)
+set_target_properties(zfp_native_c PROPERTIES OUTPUT_NAME tscb_zfp)

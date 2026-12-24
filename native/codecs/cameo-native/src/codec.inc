@@ -1,3 +1,11 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, retained_points, raw_fallback_count;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(retained_points) "," BB_INSTRUMENT_FIELD(raw_fallback_count) "}",
+    last_instrument.total_values, last_instrument.retained_points, last_instrument.raw_fallback_count)
+#endif
 /* CAM1: little endian, exact frame consumption, delta-varint indices + f64.
  * Shared framing makes language comparisons independent of packaging choices.
  */
@@ -108,6 +116,11 @@ int cameo_pack(const double *x, size_t n, const cameo_options *o,
       put64(out + pos, x[i]);
       pos += 8;
     }
+#ifdef TSCB_INSTRUMENT
+  last_instrument.total_values = n;
+  last_instrument.retained_points = count;
+  last_instrument.raw_fallback_count = raw;
+#endif
   *written = pos;
   return 0;
 }

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from basebench.runner.execute import prepare, run
+from tscb.runner.execute import prepare, run
 
 ROOT = Path(__file__).resolve().parents[2]
 

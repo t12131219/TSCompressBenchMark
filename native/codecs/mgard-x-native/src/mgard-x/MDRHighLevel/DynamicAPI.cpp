@@ -38,8 +38,12 @@ void MDRefactor(DIM D, data_type dtype, std::vector<SIZE> shape,
       MDRefactor<2, float, DeviceType>(shape, original_data,
                                        refactored_metadata, refactored_data,
                                        config, output_pre_allocated);
+    } else if (D == 3) {
+      MDRefactor<3, float, DeviceType>(shape, original_data,
+                                       refactored_metadata, refactored_data,
+                                       config, output_pre_allocated);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else if (dtype == data_type::Double) {
     if (D == 1) {
@@ -50,8 +54,12 @@ void MDRefactor(DIM D, data_type dtype, std::vector<SIZE> shape,
       MDRefactor<2, double, DeviceType>(shape, original_data,
                                         refactored_metadata, refactored_data,
                                         config, output_pre_allocated);
+    } else if (D == 3) {
+      MDRefactor<3, double, DeviceType>(shape, original_data,
+                                        refactored_metadata, refactored_data,
+                                        config, output_pre_allocated);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else {
     throw std::runtime_error(
@@ -77,8 +85,12 @@ void MDRefactor(DIM D, data_type dtype, std::vector<SIZE> shape,
       MDRefactor<2, float, DeviceType>(shape, original_data, float_coords,
                                        refactored_metadata, refactored_data,
                                        config, output_pre_allocated);
+    } else if (D == 3) {
+      MDRefactor<3, float, DeviceType>(shape, original_data, float_coords,
+                                       refactored_metadata, refactored_data,
+                                       config, output_pre_allocated);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else if (dtype == data_type::Double) {
     std::vector<double *> double_coords;
@@ -92,8 +104,12 @@ void MDRefactor(DIM D, data_type dtype, std::vector<SIZE> shape,
       MDRefactor<2, double, DeviceType>(shape, original_data, double_coords,
                                         refactored_metadata, refactored_data,
                                         config, output_pre_allocated);
+    } else if (D == 3) {
+      MDRefactor<3, double, DeviceType>(shape, original_data, double_coords,
+                                        refactored_metadata, refactored_data,
+                                        config, output_pre_allocated);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else {
     throw std::runtime_error(
@@ -116,16 +132,20 @@ void MDRequest(RefactoredMetadata &refactored_metadata, Config config) {
       MDRequest<1, float, DeviceType>(shape, refactored_metadata, config);
     } else if (shape.size() == 2) {
       MDRequest<2, float, DeviceType>(shape, refactored_metadata, config);
+    } else if (shape.size() == 3) {
+      MDRequest<3, float, DeviceType>(shape, refactored_metadata, config);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else if (dtype == data_type::Double) {
     if (shape.size() == 1) {
       MDRequest<1, double, DeviceType>(shape, refactored_metadata, config);
     } else if (shape.size() == 2) {
       MDRequest<2, double, DeviceType>(shape, refactored_metadata, config);
+    } else if (shape.size() == 3) {
+      MDRequest<3, double, DeviceType>(shape, refactored_metadata, config);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else {
     throw std::runtime_error(
@@ -141,16 +161,20 @@ SIZE MDRMaxOutputDataSize(DIM D, data_type dtype, std::vector<SIZE> shape,
       return MDRMaxOutputDataSize<1, float, DeviceType>(shape, config);
     } else if (shape.size() == 2) {
       return MDRMaxOutputDataSize<2, float, DeviceType>(shape, config);
+    } else if (shape.size() == 3) {
+      return MDRMaxOutputDataSize<3, float, DeviceType>(shape, config);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else if (dtype == data_type::Double) {
     if (shape.size() == 1) {
       return MDRMaxOutputDataSize<1, double, DeviceType>(shape, config);
     } else if (shape.size() == 2) {
       return MDRMaxOutputDataSize<2, double, DeviceType>(shape, config);
+    } else if (shape.size() == 3) {
+      return MDRMaxOutputDataSize<3, double, DeviceType>(shape, config);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else {
     throw std::runtime_error(
@@ -181,8 +205,12 @@ void MDReconstruct(RefactoredMetadata &refactored_metadata,
       MDReconstruct<2, float, DeviceType>(shape, refactored_metadata,
                                           refactored_data, reconstructed_data,
                                           config, output_pre_allocated);
+    } else if (shape.size() == 3) {
+      MDReconstruct<3, float, DeviceType>(shape, refactored_metadata,
+                                          refactored_data, reconstructed_data,
+                                          config, output_pre_allocated);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else if (dtype == data_type::Double) {
     if (shape.size() == 1) {
@@ -193,8 +221,12 @@ void MDReconstruct(RefactoredMetadata &refactored_metadata,
       MDReconstruct<2, double, DeviceType>(shape, refactored_metadata,
                                            refactored_data, reconstructed_data,
                                            config, output_pre_allocated);
+    } else if (shape.size() == 3) {
+      MDReconstruct<3, double, DeviceType>(shape, refactored_metadata,
+                                           refactored_data, reconstructed_data,
+                                           config, output_pre_allocated);
     } else {
-      throw std::runtime_error("do not support higher than five dimentions");
+      throw std::runtime_error("only one to three dimensions are supported");
     }
   } else {
     throw std::runtime_error(

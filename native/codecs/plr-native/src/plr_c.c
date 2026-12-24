@@ -3,6 +3,14 @@
 #include "internal.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, segment_count;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(segment_count) "}",
+    last_instrument.total_values, last_instrument.segment_count)
+#endif
 typedef struct { point *p; size_t begin,end,capacity; int upper; } hull;
 static int hull_push(hull *h,point p) {
     if(h->end==h->capacity) {
@@ -31,6 +39,9 @@ static plr_segment segment(point start,point intersect,line low,line high,double
     plr_segment s={start.x,stop,a,-a*intersect.x+intersect.y}; return s;
 }
 struct plr_c_stream {
+#ifdef TSCB_INSTRUMENT
+ size_t instrument_segments;
+#endif
  int state,algorithm,finished,failed; double g,last; size_t values,max_values;
  point s0,sint;line low,high;hull upper,lower;
 };
@@ -96,6 +107,9 @@ int plr_c_stream_process(plr_c_stream*m,double x,double y,plr_segment*out,int*em
  int e=process_core(m,(point){x,y},out,emitted);
  if(!e&&*emitted&&(!isfinite(out->slope)||!isfinite(out->intercept)))e=PLR_NUMERIC;
  if(e){m->failed=1;*emitted=0;return e;}
+#ifdef TSCB_INSTRUMENT
+ m->instrument_segments += *emitted;
+#endif
  m->values++;m->last=x;return PLR_OK;
 }
 int plr_c_stream_finish(plr_c_stream*m,plr_segment*out,int*emitted){
@@ -106,10 +120,17 @@ int plr_c_stream_finish(plr_c_stream*m,plr_segment*out,int*emitted){
  *out=segment(m->s0,m->sint,m->low,m->high,DBL_MAX);*emitted=1;}
  m->finished=1;
  if(*emitted&&(!isfinite(out->slope)||!isfinite(out->intercept))){m->failed=1;*emitted=0;return PLR_NUMERIC;}
+#ifdef TSCB_INSTRUMENT
+ last_instrument.total_values = m->values;
+ last_instrument.segment_count = m->instrument_segments + *emitted;
+#endif
  return PLR_OK;
 }
 int plr_c_stream_reset(plr_c_stream*m){
  if(!m)return PLR_INVALID;m->state=m->finished=m->failed=0;m->values=0;m->last=0;
+#ifdef TSCB_INSTRUMENT
+ m->instrument_segments = 0;
+#endif
  m->upper.begin=m->upper.end=m->lower.begin=m->lower.end=0;return PLR_OK;
 }
 size_t plr_c_stream_values(const plr_c_stream*m){return m?m->values:0;}

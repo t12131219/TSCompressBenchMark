@@ -6,9 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from basebench.runner.execute import run, recover, check
-from basebench.runner.series import train
-from basebench.runner.transforms import Codec, MODES
+from tscb.runner.execute import run, recover, check
+from tscb.runner.series import train
+from tscb.runner.transforms import Codec, MODES
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT/'datasets/codec-input-fixtures-v2'
@@ -38,7 +38,7 @@ class SeriesOperationTests(unittest.TestCase):
                 check(config, ROOT)
             with self.assertRaisesRegex(ValueError, "Swing requires 2 to"):
                 run(ROOT, config, config.with_suffix(""))
-            from basebench.runner.transforms import options
+            from tscb.runner.transforms import options
             with self.assertRaisesRegex(RuntimeError, "Swing encode"):
                 Codec(ROOT, "62").encode(struct.pack("<d", 1.0), 1, options("62", {}))
 
@@ -251,7 +251,7 @@ class SeriesOperationTests(unittest.TestCase):
                     model.unlink()
                     target = case / 'out.bin'
                     restored = json.loads(subprocess.check_output([
-                        ROOT / 'bin/basebench', 'recover', '--run', output, '--output', target,
+                        ROOT / 'bin/tscb', 'recover', '--run', output, '--output', target,
                     ], cwd=case))
                     self.assertEqual((restored['rows'], restored['bytes']), (rows, rows * 8))
                     self.assertEqual(target.stat().st_size, rows * 8)

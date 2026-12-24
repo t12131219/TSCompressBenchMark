@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner.execute import check, prepare, run
+from tscb.runner.execute import check, prepare, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,7 +42,7 @@ class PlrCoordinateTests(unittest.TestCase):
                 self.assertEqual(record['input_bytes'], 80)
                 source.unlink()
                 restored = work/'values.bin'
-                result = json.loads(subprocess.check_output([ROOT/'bin/basebench','recover','--run',output,
+                result = json.loads(subprocess.check_output([ROOT/'bin/tscb','recover','--run',output,
                                                               '--output',restored], cwd=work))
                 self.assertEqual(Path(result['coordinate_axis_output']).read_bytes(),coordinates)
                 self.assertNotIn('time_axis_output',result)
@@ -58,9 +58,10 @@ class PlrCoordinateTests(unittest.TestCase):
         axis_bytes = report['rows'] * 8
         conversions = [*conversions, ('copy_decoded_values', axis_bytes)]
         self.assertEqual([s['name'] for s in stages], [name for name, _ in conversions])
-        for stage, (_, allocated) in zip(stages, conversions, strict=True):
+        for stage, (name, allocated) in zip(stages, conversions, strict=True):
+            scope = "framework_layout" if name == "restore_int64_coordinates" else "adapter"
             self.assertEqual((stage['scope'], stage['direction'], stage['measurement'], stage['calls']),
-                             ('adapter', 'reverse', 'once_per_recovery', 1))
+                             (scope, 'reverse', 'once_per_recovery', 1))
             self.assertEqual((stage['input_bytes'], stage['output_bytes'], stage['copied_bytes']),
                              (axis_bytes, axis_bytes, axis_bytes))
             self.assertEqual((stage['allocated_bytes'], stage['temporary_peak_bytes']), (allocated, allocated))
@@ -83,7 +84,7 @@ class PlrCoordinateTests(unittest.TestCase):
                 window = prepare(config)[1]
                 run(ROOT, config, work / 'run')
                 out = work / 'restored.bin'
-                result = json.loads(subprocess.check_output([ROOT/'bin/basebench', 'recover', '--run',
+                result = json.loads(subprocess.check_output([ROOT/'bin/tscb', 'recover', '--run',
                                                               work/'run', '--output', out], cwd=work))
                 axis_bytes = window.shape[0] * 8
                 codec_output = axis_bytes * (2 if name.startswith('plr-') else 1)
@@ -105,8 +106,8 @@ class PlrCoordinateTests(unittest.TestCase):
             cfg, _ = self.config(work,63,[(1.,0.),(1.,1.)])
             with self.assertRaisesRegex(ValueError,'strictly increasing'):
                 check(cfg,ROOT)
-            cfg, _ = self.config(work,64,[(1.,0.),(2.,1.)],version='basebench-v1')
-            with self.assertRaisesRegex(ValueError,"does not provide version 'basebench-v1'"):
+            cfg, _ = self.config(work,64,[(1.,0.),(2.,1.)],version='tscb-v1')
+            with self.assertRaisesRegex(ValueError,"does not provide version 'tscb-v1'"):
                 check(cfg,ROOT)
 
     def test_stream_records_process_and_finish_without_changing_frames(self):
@@ -125,9 +126,9 @@ class PlrCoordinateTests(unittest.TestCase):
                 self.assertEqual((work/'batch/frame.bin').read_bytes(), (work/'stream/frame.bin').read_bytes())
                 doc['input'].pop('coordinate_column')
                 doc['input']['value_column'] = 'value'
-                doc['version'] = 'basebench-v1'
+                doc['version'] = 'tscb-v1'
                 config.write_text(json.dumps(doc))
-                with self.assertRaisesRegex(ValueError, "does not provide version 'basebench-v1'"):
+                with self.assertRaisesRegex(ValueError, "does not provide version 'tscb-v1'"):
                     check(config, ROOT)
 
     def test_large_explicit_coordinates_are_preserved(self):

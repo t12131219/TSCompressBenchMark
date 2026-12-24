@@ -35,7 +35,17 @@ class SerfXORCompressor {
 
   void Close();
 
+#ifdef TSCB_INSTRUMENT
+  uint64_t TakeInstrumentXorZeroCount() {
+    const auto count = instrument_xor_zero_count_;
+    instrument_xor_zero_count_ = 0;
+    return count;
+  }
+#endif
  private:
+#ifdef TSCB_INSTRUMENT
+  uint64_t instrument_xor_zero_count_ = 0;
+#endif
   const double kMaxDiff;
   const long kAdjustDigit;
   const int kWindowSize;

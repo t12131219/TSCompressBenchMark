@@ -4,8 +4,8 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 
-from basebench.inputs.assessment import SourceInputReject
-from basebench.runner.execute import check, recover, run
+from tscb.inputs.assessment import SourceInputReject
+from tscb.runner.execute import check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 

@@ -9,6 +9,6 @@ and performs Householder QR for each selected initial-speed window and each
 value column. The Eigen 3.4.0 headers used by QR are built with
 `EIGEN_MPL2_ONLY`; their notices are in `third_party/eigen/`.
 
-BaseBench stores the fitted coefficients and shared breakpoints as `SPO1`
+TSCB stores the fitted coefficients and shared breakpoints as `SPO1`
 for one column or `SPO2` for multiple columns. A one-row or two-row input is
 represented by a constant or line, respectively.

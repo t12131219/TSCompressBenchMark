@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner.execute import check, prepare, recover, run
+from tscb.runner.execute import check, prepare, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "examples"
@@ -34,7 +34,7 @@ class VariantTests(unittest.TestCase):
         prepared = prepare(config)[1]
         result = run(ROOT, config, output)
         restored = output / "recovered.values"
-        subprocess.run([ROOT / "bin/basebench", "recover", "--run", output, "--output", restored],
+        subprocess.run([ROOT / "bin/tscb", "recover", "--run", output, "--output", restored],
                        check=True, capture_output=True)
         if result["recovery_exact"]:
             self.assertEqual(restored.read_bytes(), prepared.values)
@@ -75,7 +75,7 @@ class VariantTests(unittest.TestCase):
         for step in (2, 8):
             name = f"lzsse{step}-f64"
             with self.subTest(name=name):
-                config = self.config(name, lambda doc: doc.update(version="basebench-v1"))
+                config = self.config(name, lambda doc: doc.update(version="tscb-v1"))
                 with self.assertRaisesRegex(ValueError, "does not provide version"):
                     check(config)
 

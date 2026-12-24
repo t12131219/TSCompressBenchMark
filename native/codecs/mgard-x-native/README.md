@@ -1,7 +1,7 @@
 # MGARD-X and MDR-X
 
 CPU sources from MGARD 1.7.0, revision `febe4511a3c4501a93178de3a69ba053734d131e`.
-The library instantiates the SERIAL and OPENMP kernels for dimensions 1 and 2.
+The library instantiates the SERIAL and OPENMP kernels for dimensions 1 through 3.
 The metadata reader/writer implements the MGARD 1.7 wire fields for uniform CPU
 streams and uses ZLIB for the format's header CRC32. Zstd 1.5.6 is linked from
 SZ3's static target.

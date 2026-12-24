@@ -1,0 +1,233 @@
+--- a/src/plr_c.c
++++ b/src/plr_c.c
+@@ -34,9 +34,12 @@
+     }
+     return PLR_OK;
+ }
+-static plr_segment segment(point start,point intersect,line low,line high,double stop) {
+-    double a=plr_average(low,high);
+-    plr_segment s={start.x,stop,a,-a*intersect.x+intersect.y}; return s;
++static plr_segment segment(point start,point intersect,line low,line high,double stop,int algorithm) {
++    long double a=plr_average(low,high);
++    /* The average of the two lines also passes through their intersection.
++       Average the intercepts directly for Optimal, including parallel lines. */
++    long double b=algorithm==PLR_OPTIMAL ? (low.b+high.b)/2 : intersect.y-a*intersect.x;
++    plr_segment s={start.x,stop,a,b}; return s;
+ }
+ struct plr_c_stream {
+ #ifdef TSCB_INSTRUMENT
+@@ -46,7 +49,7 @@
+  point s0,sint;line low,high;hull upper,lower;
+ };
+ static int process_core(plr_c_stream*m,point p,plr_segment*out,int*emitted){
+- double g=m->g;int err=0;
++ long double g=m->g;int err=0;
+         if(m->state==0) { m->s0=p; m->state=1; return PLR_OK; }
+         if(m->state==1) {
+             m->low=line_to(bound(m->s0,g),bound(p,-g));
+@@ -62,17 +65,16 @@
+             m->state=2; return PLR_OK;
+         }
+         if(!(above(p,m->low)&&below(p,m->high))) {
+-            if(m->algorithm==PLR_OPTIMAL) m->sint=plr_intersection(m->low,m->high);
+-            *out=segment(m->s0,m->sint,m->low,m->high,p.x); *emitted=1;
++            *out=segment(m->s0,m->sint,m->low,m->high,p.x,m->algorithm); *emitted=1;
+             m->s0=p; m->state=1; return PLR_OK;
+         }
+         point u=bound(p,g),l=bound(p,-g);
+         if(below(u,m->high)) {
+             if(m->algorithm==PLR_GREEDY) m->high=line_to(m->sint,u);
+             else {
+-                double best=INFINITY; size_t idx=m->lower.begin;
++                long double best=INFINITY; size_t idx=m->lower.begin;
+                 for(size_t j=m->lower.begin;j<m->lower.end;j++) {
+-                    double a=plr_slope(m->lower.p[j],u);
++                    long double a=plr_slope(m->lower.p[j],u);
+                     if(a<best) { best=a; idx=j; }
+                 }
+                 m->high=line_to(u,m->lower.p[idx]); m->lower.begin=idx;
+@@ -82,9 +84,9 @@
+         if(above(l,m->low)) {
+             if(m->algorithm==PLR_GREEDY) m->low=line_to(m->sint,l);
+             else {
+-                double best=-INFINITY; size_t idx=m->upper.begin;
++                long double best=-INFINITY; size_t idx=m->upper.begin;
+                 for(size_t j=m->upper.begin;j<m->upper.end;j++) {
+-                    double a=plr_slope(m->upper.p[j],l);
++                    long double a=plr_slope(m->upper.p[j],l);
+                     if(a>best) { best=a; idx=j; }
+                 }
+                 m->low=line_to(l,m->upper.p[idx]); m->upper.begin=idx;
+@@ -116,8 +118,8 @@
+  if(!emitted)return PLR_INVALID;*emitted=0;
+  if(!m||!out||m->failed||m->finished)return PLR_INVALID;
+  if(m->state==1){*out=(plr_segment){m->s0.x,DBL_MAX,0,m->s0.y};*emitted=1;}
+- if(m->state==2){if(m->algorithm==PLR_OPTIMAL)m->sint=plr_intersection(m->low,m->high);
+- *out=segment(m->s0,m->sint,m->low,m->high,DBL_MAX);*emitted=1;}
++ if(m->state==2){
++ *out=segment(m->s0,m->sint,m->low,m->high,DBL_MAX,m->algorithm);*emitted=1;}
+  m->finished=1;
+  if(*emitted&&(!isfinite(out->slope)||!isfinite(out->intercept))){m->failed=1;*emitted=0;return PLR_NUMERIC;}
+ #ifdef TSCB_INSTRUMENT
+@@ -135,18 +137,59 @@
+ }
+ size_t plr_c_stream_values(const plr_c_stream*m){return m?m->values:0;}
+ void plr_c_stream_free(plr_c_stream*m){if(m){free(m->upper.p);free(m->lower.p);free(m);}}
++static int error_within(double x, double y, double bound) {
++    double error = fabs(x-y);
++    if (error != bound) return error < bound;
++    /* Recover the rounding remainder of the absolute difference. */
++    double a = fabs(x), b = fabs(y);
++    double hi = fmax(a,b), lo = fmin(a,b);
++    double tail = signbit(x) == signbit(y) ? -lo : lo;
++    return tail <= error-hi;
++}
++
++/* Check the rounded wire coefficients with the decoder's evaluation order. */
++static void append_checked(const double *x,const double *v,size_t begin,size_t end,
++                           double g,int algorithm,plr_segment seg,plr_segment *out,
++                           size_t *k,size_t *emission_rows){
++ for(size_t i=begin;i<end;){
++     double xi=x?x[i]:(double)i;
++     plr_segment part=seg;
++     part.start=xi;
++     size_t stop=end;
++     if(algorithm==PLR_OPTIMAL){
++         for(size_t j=i;j<end;j++){
++             double xj=x?x[j]:(double)j;
++             double y=seg.slope*xj+seg.intercept;
++             if(!error_within(v[j],y,g)){stop=j;break;}
++         }
++         if(stop==i){part.slope=0;part.intercept=v[i];stop=i+1;}
++     }
++     part.stop=stop==end?seg.stop:x?x[stop]:(double)stop;
++     if(emission_rows)emission_rows[*k]=end;
++     out[(*k)++]=part;
++     i=stop;
++ }
++}
+ int plr_c_fit_events(const double*x,const double*v,size_t n,double g,int a,plr_segment*out,size_t cap,size_t*count,size_t*emission_rows){
+  int e=plr_validate(v,n,g,a,out,cap,count);if(e)return e;
+  if(x)for(size_t i=0;i<n;i++)if(!plr_point_valid(x[i],v[i],g)||(i&&x[i]<=x[i-1]))return PLR_INVALID;
+- plr_c_stream*m=NULL;e=plr_c_stream_create(g,a,n,&m);if(e)return e;
+- size_t k=0;plr_segment seg;int emitted;
++ /* Reserve one binary64 spacing for coefficient rounding and evaluation. */
++ double fit_g=g;
++ if(a==PLR_OPTIMAL&&n){
++     double peak=0;
++     for(size_t i=0;i<n;i++)peak=fmax(peak,fabs(v[i]));
++     double spacing=nextafter(peak,INFINITY)-peak;
++     if(spacing<g/8)fit_g-=spacing;
++ }
++ plr_c_stream*m=NULL;e=plr_c_stream_create(fit_g,a,n,&m);if(e)return e;
++ size_t k=0,begin=0;plr_segment seg;int emitted;
+  for(size_t i=0;i<n;i++){
+      e=plr_c_stream_process(m,x?x[i]:(double)i,v[i],&seg,&emitted);
+      if(e)goto done;
+-     if(emitted){if(emission_rows)emission_rows[k]=i;out[k++]=seg;}
++     if(emitted){append_checked(x,v,begin,i,g,a,seg,out,&k,emission_rows);begin=i;}
+  }
+  e=plr_c_stream_finish(m,&seg,&emitted);
+- if(!e){if(emitted){if(emission_rows)emission_rows[k]=n;out[k++]=seg;}*count=k;}
++ if(!e){if(emitted)append_checked(x,v,begin,n,g,a,seg,out,&k,emission_rows);*count=k;}
+  done:plr_c_stream_free(m);return e;
+ }
+ int plr_c_fit_xy(const double*x,const double*v,size_t n,double g,int a,plr_segment*out,size_t cap,size_t*count){
+--- a/src/internal.h
++++ b/src/internal.h
+@@ -7,22 +7,21 @@
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+-typedef struct { double x,y; } point;
+-typedef struct { double a,b; } line;
+-int plr_near(double, double);
+-double plr_slope(point,point);
++typedef struct { long double x,y; } point;
++typedef struct { long double a,b; } line;
++long double plr_slope(point,point);
+ point plr_intersection(line,line);
+-double plr_average(line,line);
++long double plr_average(line,line);
+ int plr_point_valid(double,double,double);
+ int plr_validate(const double*,size_t,double,int,plr_segment*,size_t,size_t*);
+ #ifdef __cplusplus
+ }
+ #endif
+ static inline line line_to(point p,point q) {
+-    double a=plr_slope(p,q);
++    long double a=plr_slope(p,q);
+     line r={a,-a*p.x+p.y}; return r;
+ }
+ static inline int above(point p,line l) { return p.y>l.a*p.x+l.b; }
+ static inline int below(point p,line l) { return p.y<l.a*p.x+l.b; }
+-static inline point bound(point p,double g) { p.y+=g; return p; }
++static inline point bound(point p,long double g) { p.y+=g; return p; }
+ #endif
+--- a/src/numeric.c
++++ b/src/numeric.c
+@@ -1,44 +1,11 @@
+-/* GPL-3.0-or-later; numeric port of upstream util.rs, Ryan Marcus 2019.
+- * MPFR operations deliberately round each intermediate at 128 bits. */
++/* GPL-3.0-or-later; numeric port of upstream util.rs, Ryan Marcus 2019. */
+ #include "internal.h"
+-#include <mpfr.h>
+-int plr_near(double a,double b) {
+-    if(a==b) return 1;
+-    if(isinf(a)||isinf(b)) return 0;
+-    double d=fabs(a-b),x=fabs(a),y=fabs(b);
+-    return d<=DBL_EPSILON || d<=(y>x?y:x)*DBL_EPSILON;
++long double plr_slope(point p,point q) { return (p.y-q.y)/(p.x-q.x); }
++point plr_intersection(line l,line r) {
++    long double x=(r.b-l.b)/(l.a-r.a);
++    return (point){x,l.a*x+l.b};
+ }
+-double plr_slope(point p,point q) {
+-    if(!plr_near(p.x,q.x)) return (p.y-q.y)/(p.x-q.x);
+-    mpfr_t a,b,c,d;
+-    mpfr_inits2(128,a,b,c,d,(mpfr_ptr)0);
+-    mpfr_set_d(a,p.y,MPFR_RNDN); mpfr_set_d(b,q.y,MPFR_RNDN);
+-    mpfr_set_d(c,p.x,MPFR_RNDN); mpfr_set_d(d,q.x,MPFR_RNDN);
+-    mpfr_sub(a,a,b,MPFR_RNDN); mpfr_sub(c,c,d,MPFR_RNDN);
+-    mpfr_div(a,a,c,MPFR_RNDN); double v=mpfr_get_d(a,MPFR_RNDN);
+-    mpfr_clears(a,b,c,d,(mpfr_ptr)0); return v;
+-}
+-point plr_intersection(line l,line r) {
+-    double a=l.a,b=r.a,c=l.b,d=r.b;
+-    if(!plr_near(a,b)) { double den=a-b; point p={(d-c)/den,(a*d-b*c)/den}; return p; }
+-    mpfr_t ma,mb,mc,md,den,x,t,y;
+-    mpfr_inits2(128,ma,mb,mc,md,den,x,t,y,(mpfr_ptr)0);
+-    mpfr_set_d(ma,a,MPFR_RNDN); mpfr_set_d(mb,b,MPFR_RNDN);
+-    mpfr_set_d(mc,c,MPFR_RNDN); mpfr_set_d(md,d,MPFR_RNDN);
+-    mpfr_sub(den,ma,mb,MPFR_RNDN);
+-    mpfr_sub(x,md,mc,MPFR_RNDN); mpfr_div(x,x,den,MPFR_RNDN);
+-    mpfr_mul(y,ma,md,MPFR_RNDN); mpfr_mul(t,mb,mc,MPFR_RNDN);
+-    mpfr_sub(y,y,t,MPFR_RNDN); mpfr_div(y,y,den,MPFR_RNDN);
+-    point p={mpfr_get_d(x,MPFR_RNDN),mpfr_get_d(y,MPFR_RNDN)};
+-    mpfr_clears(ma,mb,mc,md,den,x,t,y,(mpfr_ptr)0); return p;
+-}
+-double plr_average(line l,line r) {
+-    if(!plr_near(l.a,r.a)) return (fmin(l.a,r.a)+fmax(l.a,r.a))/2.0;
+-    mpfr_t a,b; mpfr_inits2(128,a,b,(mpfr_ptr)0);
+-    mpfr_set_d(a,l.a,MPFR_RNDN); mpfr_set_d(b,r.a,MPFR_RNDN);
+-    mpfr_add(a,a,b,MPFR_RNDN); mpfr_div_ui(a,a,2,MPFR_RNDN);
+-    double v=mpfr_get_d(a,MPFR_RNDN); mpfr_clears(a,b,(mpfr_ptr)0); return v;
+-}
++long double plr_average(line l,line r) { return (l.a+r.a)/2; }
+ int plr_validate(const double *v,size_t n,double g,int algorithm,
+                  plr_segment *s,size_t cap,size_t *count) {
+     if(!count) return PLR_INVALID;
+@@ -48,11 +15,11 @@
+     if(cap<n) return PLR_CAPACITY;
+     for(size_t i=0;i<n;i++)
+         if(!isfinite(v[i])||fabs(v[i])>1e100||!isfinite(v[i]+g)||
+-           !isfinite(v[i]-g)||v[i]+g==v[i]||v[i]-g==v[i]) return PLR_INVALID;
++           !isfinite(v[i]-g)) return PLR_INVALID;
+     return PLR_OK;
+ }
+ 
+ int plr_point_valid(double x,double y,double g){
+  return isfinite(x)&&x<DBL_MAX&&isfinite(y)&&fabs(y)<=1e100&&
+- isfinite(y+g)&&isfinite(y-g)&&y+g!=y&&y-g!=y;
++ isfinite(y+g)&&isfinite(y-g);
+ }

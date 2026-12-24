@@ -1,0 +1,136 @@
+--- a/src/kernels.c
++++ b/src/kernels.c
+@@ -41,24 +41,24 @@
+  else{for(size_t len=2;len<=n;len*=2){for(size_t j=0;j<len/2;j++){im[2*j]=r[j]*h+r[len/2+j]*h;im[2*j+1]=r[j]*h-r[len/2+j]*h;}memcpy(r,im,len*8);}}
+  memcpy(y,r,n*8);
+ }
+-static void line(size_t s,float v,size_t e,double end,double*a,double*b){*a=(end-v)/(double)(e-s);*b=v-*a*(double)s;}
++static void line(size_t s,double v,size_t e,double end,double*a,double*b){*a=(end-v)/(double)(e-s);*b=v-*a*(double)s;}
+ int ts_c_models(int alg,const double*x,size_t n,double eps,ts_model*out,size_t*count){
+- size_t c=0;if(!n){*count=0;return 0;}float e=(float)eps;
+- if(alg==TS_PMC){float hi=FLT_TRUE_MIN,lo=FLT_MAX,value=0;size_t begin=0;
+-  for(size_t j=0;j<n;j++){float v=(float)x[j];if(v>hi)hi=v;if(v<lo)lo=v;
+-   if(hi-lo<=e && j>begin){value=hi-(hi-lo)/2.f;}
++ size_t c=0;if(!n){*count=0;return 0;}double e=eps;
++ if(alg==TS_PMC){double hi=x[0],lo=x[0],value=0;size_t begin=0;
++  for(size_t j=0;j<n;j++){double v=x[j];if(v>hi)hi=v;if(v<lo)lo=v;
++   if(hi-lo<=e && j>begin){value=hi-(hi-lo)/2;}
+    else{if(j>begin)out[c++]=(ts_model){j-begin,value,0};begin=j;hi=lo=value=v;}}
+   out[c++]=(ts_model){n-begin,value,0};
+  }else{
+-  if(n<2)return TS_INVALID;
+-  size_t start=0,current=1;float first=(float)x[0];double ua,ub,la,lb;
+-  line(start,first,1,(float)((float)x[1]+e),&ua,&ub);line(start,first,1,(float)((float)x[1]-e),&la,&lb);
++  if(n==1){out[0]=(ts_model){1,0,x[0]};*count=1;return TS_OK;}
++  size_t start=0,current=1;double first=x[0];double ua,ub,la,lb;
++  line(start,first,1,x[1]+e,&ua,&ub);line(start,first,1,x[1]-e,&la,&lb);
+   for(;;){if(current==n-1){double a,b;line(start,first,current,((ua*current+ub)+(la*current+lb))/2,&a,&b);out[c++]=(ts_model){current-start+1,a,b};break;}
+-   size_t prev=current++;float v=(float)x[current];
+-   if(ua*current+ub<(float)(v-e)||la*current+lb>(float)(v+e)){
+-    double a,b;line(start,first,prev,((ua*prev+ub)+(la*prev+lb))/2,&a,&b);out[c++]=(ts_model){prev-start,a,b};first=(float)(a*prev+b);start=prev;
+-    line(start,first,current,(float)(v+e),&ua,&ub);line(start,first,current,(float)(v-e),&la,&lb);
+-   }else{double a,b;line(start,first,current,(float)(v+e),&a,&b);if(ua*current+ub>a*current+b){ua=a;ub=b;}line(start,first,current,(float)(v-e),&a,&b);if(la*current+lb<a*current+b){la=a;lb=b;}}
++   size_t prev=current++;double v=x[current];
++   if(ua*current+ub<v-e||la*current+lb>v+e){
++    double a,b;line(start,first,prev,((ua*prev+ub)+(la*prev+lb))/2,&a,&b);out[c++]=(ts_model){prev-start,a,b};first=a*prev+b;start=prev;
++    line(start,first,current,v+e,&ua,&ub);line(start,first,current,v-e,&la,&lb);
++   }else{double a,b;line(start,first,current,v+e,&a,&b);if(ua*current+ub>a*current+b){ua=a;ub=b;}line(start,first,current,v-e,&a,&b);if(la*current+lb<a*current+b){la=a;lb=b;}}
+   }
+  }*count=c;return 0;
+ }
+--- a/src/codec.c
++++ b/src/codec.c
+@@ -218,6 +218,16 @@
+ size_t ts_bound(size_t n){return n<=LIMIT?17*n+16:0;}
+ static size_t power(size_t n){size_t p=1;while(p<n)p*=2;return p;}
+ static size_t keep(int a,size_t m,size_t p){return a==TS_PAA?(m+7)/8:a==TS_DFT?2*((p/2+1+7)/8):(p+7)/8;}
++static int error_within(double x, double y, double bound) {
++    double error = fabs(x-y);
++    if (error != bound) return error < bound;
++    /* Recover the rounding remainder of the absolute difference. */
++    double a = fabs(x), b = fabs(y);
++    double hi = fmax(a,b), lo = fmin(a,b);
++    double tail = signbit(x) == signbit(y) ? -lo : lo;
++    return tail <= error-hi;
++}
++
+ int ts_encode_fixed(const ts_kernels *k,int a,const double *x,size_t n,double eps,uint8_t *b,size_t cap,size_t *w,ts_stage_report *report){
+  if(report)*report=(ts_stage_report){0};
+  if(!w)return TS_INVALID;
+@@ -225,7 +235,7 @@
+  if(a<1||a>11||n>LIMIT||(!x&&n)||!b||!isfinite(eps)||eps<0||eps>1e20||(a==TS_SOFT&&eps==0))return TS_INVALID;
+  for(size_t i=0;i<n;i++)if(!isfinite(x[i])||fabs(x[i])>1e20)return TS_INVALID;
+  ts_stage_time stamp=stage_start(report);
+- cursor c={b,0,0,cap,0};put(&c,(uint8_t)a);pv(&c,n);
++ cursor c={b,0,0,cap,0};put(&c,a==TS_PMC?0x81:(uint8_t)a);pv(&c,n);
+  if(report)stage_add(&report->frame,stamp);
+  if(a==TS_PMC||a==TS_SWING){
+   size_t model_bytes=n*sizeof(ts_model);
+@@ -237,13 +247,33 @@
+   if(report)stage_add(&report->codec,stamp);
+   if(err){free(models);return err;}
+   stamp=stage_start(report);
++  size_t start=0, written_models=0;
+   for(size_t i=0;i<count;i++){
+-   pv(&c,models[i].length);pd(&c,models[i].a,a==TS_PMC);
+-   if(a==TS_SWING)pd(&c,models[i].b,0);
++   ts_model model=models[i];
++   size_t end=start+model.length;
++   while(start<end){
++    size_t stop=start;
++    for(;stop<end;stop++){
++     double y=a==TS_PMC?model.a:model.a*(double)stop+model.b;
++     if(!error_within(x[stop],y,eps))break;
++    }
++    if(stop>start){
++     pv(&c,stop-start);pd(&c,model.a,0);
++     if(a==TS_SWING)pd(&c,model.b,0);
++     written_models++;
++    }
++    if(stop<end){
++     pv(&c,1);pd(&c,a==TS_PMC?x[stop]:0,0);
++     if(a==TS_SWING)pd(&c,x[stop],0);
++     stop++;written_models++;
++    }
++    start=stop;
++   }
+   }
+   if(report){
+    report->workspace_bytes=model_bytes;
+    report->coefficient_bytes=report->retained_bytes=count*sizeof(*models);
++   report->retained_bytes=written_models*(a==TS_PMC?sizeof(double):2*sizeof(double));
+    stage_add(&report->frame,stamp);
+   }
+   free(models);
+@@ -316,6 +346,8 @@
+  if(!b||bytes<2)return TS_FORMAT;
+  ts_stage_time stamp=stage_start(report);
+  cursor c={0,b,0,bytes,0};int a=get(&c);size_t count=gv(&c);
++ if(a==0x81)a=TS_PMC;
++ else if(a==TS_PMC)return TS_FORMAT;
+  if(a<1||a>11||c.error||count>LIMIT||count>max)return TS_FORMAT;
+  if(count>cap||(!x&&count))return TS_CAPACITY;
+  if(report)stage_add(&report->frame,stamp);
+@@ -324,18 +356,18 @@
+    stamp=stage_start(report);
+    size_t len=gv(&c);
+    if(!len||len>count-i)return TS_FORMAT;
+-   double v=gd(&c,a==TS_PMC),b0=a==TS_SWING?gd(&c,0):0;
++   double v=gd(&c,0),b0=a==TS_SWING?gd(&c,0):0;
+    if(c.error)return TS_FORMAT;
+    if(report){
+     stage_add(&report->frame,stamp);
+     report->coefficient_bytes+=sizeof(ts_model);
+-    report->retained_bytes+=a==TS_PMC?sizeof(float):2*sizeof(double);
++    report->retained_bytes+=a==TS_PMC?sizeof(double):2*sizeof(double);
+    }
+    stamp=stage_start(report);
+    for(size_t j=0;j<len;j++){
+     double value=a==TS_PMC?v:v*(double)(i+j)+b0;
+-    if(!isfinite(value)||(a==TS_SWING&&fabs(value)>FLT_MAX))return TS_FORMAT;
+-    x[i+j]=a==TS_SWING?(double)(float)value:value;
++    if(!isfinite(value))return TS_FORMAT;
++    x[i+j]=value;
+    }
+    if(report)stage_add(&report->codec,stamp);
+    i+=len;

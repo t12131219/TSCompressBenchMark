@@ -7,6 +7,14 @@
 #include <stdexcept>
 #include <string>
 #include <climits>
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static thread_local struct {
+    uint64_t total_values, block_count, xor_zero_count;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(block_count) "," BB_INSTRUMENT_FIELD(xor_zero_count) "}",
+    last_instrument.total_values, last_instrument.block_count, last_instrument.xor_zero_count)
+#endif
 static_assert(sizeof(long)==8, "Serf XOR fixed requires LP64");
 namespace serf_xor {
 struct Codec::Impl {
@@ -49,6 +57,10 @@ void Codec::add(double v){append(&v,1);}void Codec::add(float v){append(&v,1);}
 Encoded Codec::finish_block(){auto&p=*impl_;if(!p.expected||p.expected!=p.added)throw std::invalid_argument("unfinished block count");Encoded out;
  if(p.x64){p.x64->Close();out=result(p.x64->compressed_bytes_last_block(),p.x64->compressed_size_last_block());}
  else{p.x32->Close();out=result(p.x32->compressed_bytes_last_block(),p.x32->compressed_size_last_block());}
+#ifdef TSCB_INSTRUMENT
+ last_instrument = {p.added, 1, p.x64 ? p.x64->TakeInstrumentXorZeroCount()
+                                       : p.x32->TakeInstrumentXorZeroCount()};
+#endif
  p.expected=p.added=0;return out;}
 Encoded Codec::encode(const double*v,size_t n){begin_block(n);append(v,n);return finish_block();}
 Encoded Codec::encode(const float*v,size_t n){begin_block(n);append(v,n);return finish_block();}

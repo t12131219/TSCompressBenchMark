@@ -5,9 +5,9 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner import series
-from basebench.runner.execute import run
-from basebench.runner.transforms import Codec, options
+from tscb.runner import series
+from tscb.runner.execute import run
+from tscb.runner.transforms import Codec, options
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,7 +30,7 @@ class PaaSegmentTests(unittest.TestCase):
             self.assertEqual(struct.unpack_from('<4I', payload, 80), (3,3,2,2))
             source.unlink()
             restored = work/'restored.bin'
-            metadata = json.loads(subprocess.check_output([ROOT/'bin/basebench','recover','--run',output,
+            metadata = json.loads(subprocess.check_output([ROOT/'bin/tscb','recover','--run',output,
                                                           '--output',restored], cwd=work))
             self.assertEqual(metadata['rows'], 8)
             for actual, expected in zip(struct.unpack('<8d',restored.read_bytes()), (1.6,1.6,4,6.4,6.4,32/3,12,40/3)):

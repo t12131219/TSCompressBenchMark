@@ -6,9 +6,9 @@ import struct
 import subprocess
 import tempfile
 
-from basebench.inputs.assessment import SourceInputReject
-from basebench.runner import sz
-from basebench.runner.execute import check, run
+from tscb.inputs.assessment import SourceInputReject
+from tscb.runner import sz
+from tscb.runner.execute import check, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,13 +54,45 @@ class SzCases:
                 source.unlink()
                 config.unlink()
                 recovered = out.with_suffix('.bin')
-                receipt = json.loads(subprocess.check_output([ROOT / 'bin/basebench', 'recover', '--run', out,
+                receipt = json.loads(subprocess.check_output([ROOT / 'bin/tscb', 'recover', '--run', out,
                                                               '--output', recovered]))
                 self.assertEqual((receipt['rows'], receipt['dtype']), (rows, dtype))
                 restored = recovered.read_bytes()
                 self.assertEqual(restored, self.codec.decode(frame, dtype, rows, cols).data)
                 self.assertEqual(len(restored), len(raw))
                 self.assertLessEqual(max(abs(a-b) for a, b in zip(sz.unpack(dtype, raw), sz.unpack(dtype, restored))), bound)
+
+    def test_3d_independent_recovery(self):
+        rows, cols, shape = 35, 12, [5, 7, 12]
+        dtype, bound = 'float64', .02
+        values = self.values(dtype, rows, cols)
+        source, config = self.config(dtype, rows, cols, values,
+                                     {'abs_error_bound': bound, 'field_shape': shape})
+        self.assertEqual(check(config, ROOT)['field_shape'], shape)
+        output = self.work / 'field'
+        record = run(ROOT, config, output)
+        meta = json.loads((output / 'frame.json').read_text())
+        self.assertEqual(record['codec_options']['field_shape'], shape)
+        self.assertEqual(meta['codec_options']['field_shape'], shape)
+        self.assertTrue(record['sz_quality']['bound_met'])
+        source.unlink()
+        config.unlink()
+        target = output / 'recovered.bin'
+        subprocess.run([ROOT / 'bin/tscb', 'recover', '--run', output, '--output', target], check=True, capture_output=True)
+        restored = target.read_bytes()
+        frame = (output / 'frame.bin').read_bytes()
+        self.assertEqual(restored, self.codec.decode(frame, dtype, rows, cols, field_shape=shape).data)
+        self.assertEqual(len(restored), rows * cols * 8)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(values, sz.unpack(dtype, restored), strict=True)), bound)
+
+    def test_invalid_field_shape(self):
+        for shape in (None, [], '4', [1, 1, 1, 4], [True, 4], [0, 4], [2., 2], [2, 3]):
+            with self.subTest(shape=shape):
+                _, config = self.config('float64', 2, 2, [0., 1., 2., 3.], {'field_shape': shape})
+                with self.assertRaisesRegex(ValueError, 'field_shape'):
+                    check(config, ROOT)
+                with self.assertRaisesRegex(ValueError, 'field_shape'):
+                    run(ROOT, config, self.work / 'rejected')
 
     def test_modes(self):
         dtype = 'float64'
@@ -116,30 +148,34 @@ class SzCases:
         sources = ROOT / 'tests/codecs/native'
         if self.selection == 91:
             command = ['cc', '-I' + str(source_dir / 'include'), '-I' + str(archive_dir),
-                       sources / 'sz2_reference.c', archive_dir / 'libbasebench_sz2_core.a', '-lm']
+                       sources / 'sz2_reference.c', archive_dir / 'libtscb_sz2_core.a', '-lm']
         else:
             command = ['c++', '-std=c++17', '-O1', '-DSZ3_DEBUG_TIMINGS=0', '-I' + str(source_dir / 'include'),
                        '-I' + str(source_dir / 'zstd/lib'), '-I' + str(archive_dir / 'include'),
                        sources / 'sz3_reference.cpp', archive_dir / 'upstream/zstd/libsz3_zstd.a']
         subprocess.run([*command, '-o', exe], check=True, capture_output=True)
         for dtype in ('float32', 'float64', 'int32'):
-            for rows, cols in ((257, 1), (129, 3)):
-                with self.subTest(dtype=dtype, cols=cols):
+            for rows, cols, shape in ((257, 1, None), (129, 3, None), (35, 12, [5, 7, 12]),
+                                      (257, 1, [1, 1, 257])):
+                with self.subTest(dtype=dtype, shape=shape, cols=cols):
                     values = self.values(dtype, rows, cols)
                     raw = self.pack(dtype, values)
                     bound = 1.5 if dtype == 'int32' else .02
                     info = sz.options(self.codec.name, {'abs_error_bound': bound}, dtype, raw)
                     data, frame, restored = (self.work / name for name in ('raw.bin', 'payload.bin', 'output.bin'))
                     data.write_bytes(raw)
-                    args = list(map(str, (sz.TYPE_CODES[dtype], rows, cols, bound)))
-                    subprocess.run([exe, 'encode', *args, data, frame], check=True)
+                    dimensions = shape if shape is not None else [rows] if cols == 1 else [rows, cols]
+                    args = list(map(str, (sz.TYPE_CODES[dtype], bound, *dimensions)))
+                    if shape is not None:
+                        info['field_shape'] = shape
+                    subprocess.run([exe, 'encode', data, frame, *args], check=True)
                     upstream = frame.read_bytes()
                     native = self.codec.encode(raw, dtype, rows, cols, info).data
                     if self.selection == 92:
                         self.assertEqual(native, upstream)
-                    native_decoded = self.codec.decode(upstream, dtype, rows, cols).data
+                    native_decoded = self.codec.decode(upstream, dtype, rows, cols, field_shape=shape).data
                     frame.write_bytes(native)
-                    subprocess.run([exe, 'decode', *args, frame, restored], check=True)
+                    subprocess.run([exe, 'decode', frame, restored, *args], check=True)
                     self.assertEqual(restored.read_bytes(), native_decoded)
                     self.assertTrue(sz.quality(raw, native_decoded, dtype, info)['bound_met'])
 

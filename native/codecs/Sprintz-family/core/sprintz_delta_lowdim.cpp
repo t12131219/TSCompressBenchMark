@@ -1,3 +1,8 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+extern BB_INSTRUMENT_TLS uint64_t bb_sprintz_blocks __attribute__((visibility("hidden")));
+extern BB_INSTRUMENT_TLS uint64_t bb_sprintz_zero_residuals __attribute__((visibility("hidden")));
+#endif
 #include "native_compat.hpp"
 //
 //  sprintz3.cpp
@@ -145,6 +150,9 @@ int64_t compress_rowmajor_delta_rle_lowdim(const uint_t* src, uint32_t len,
         uint32_t header_bit_offset = 0;
         int b = 0;
         while (b < group_sz_blocks) { // for each block
+#ifdef TSCB_INSTRUMENT
+            ++bb_sprintz_blocks;
+#endif
 
             // ------------------------ compute info for each stripe
             uint32_t total_dims_nbits = 0;
@@ -159,6 +167,9 @@ int64_t compress_rowmajor_delta_rle_lowdim(const uint_t* src, uint32_t len,
                     uint_t val = src[in_offset];
                     int_t delta = (int_t)(val - prev_val);
                     uint_t bits = ZIGZAG_ENCODE_SCALAR(delta);
+#ifdef TSCB_INSTRUMENT
+                    bb_sprintz_zero_residuals += bits == 0;
+#endif
                     // uint8_t bits = val;
                     mask |= bits;
                     deltas[out_offset] = bits;

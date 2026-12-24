@@ -1,1 +1,1 @@
-add_library(basebench_layout SHARED table.c)
+add_library(tscb_layout SHARED table.c)

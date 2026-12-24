@@ -33,7 +33,17 @@ class SerfXORCompressor32 {
 
   void Close();
 
+#ifdef TSCB_INSTRUMENT
+  uint64_t TakeInstrumentXorZeroCount() {
+    const auto count = instrument_xor_zero_count_;
+    instrument_xor_zero_count_ = 0;
+    return count;
+  }
+#endif
  private:
+#ifdef TSCB_INSTRUMENT
+  uint64_t instrument_xor_zero_count_ = 0;
+#endif
   const float kMaxDiff;
   const int kWindowSize;
   uint32_t stored_val_ = Float::FloatToIntBits(2);

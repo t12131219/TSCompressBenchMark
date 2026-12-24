@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.suite.progress import Progress
+from tscb.suite.progress import Progress
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,7 +61,7 @@ class ProgressTests(unittest.TestCase):
             results = []
             for mode in ('log', 'off'):
                 out = work / mode
-                process = subprocess.run([ROOT / 'bin/basebench', 'suite', '--config', cfg,
+                process = subprocess.run([ROOT / 'bin/tscb', 'suite', '--config', cfg,
                                           '--output', out, '--verify-delivery', '--progress', mode,
                                           '--progress-detail', 'case'], capture_output=True, text=True)
                 self.assertEqual(process.returncode, 1, process.stderr)

@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from basebench.runner import serf
-from basebench.runner.execute import check, run
+from tscb.runner import serf
+from tscb.runner.execute import check, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -149,7 +149,7 @@ class SerfTests(unittest.TestCase):
             self.assertEqual(stages["codec_encode", "forward"]["output_bytes"], record["native_payload_bytes"])
             self.assertEqual(stages["codec_encode", "forward"]["cpu_ns"], record["encode_cpu_ns_median"])
             restored = root / "restored.bin"
-            subprocess.run([ROOT / "bin/basebench", "recover", "--run", output, "--output", restored],
+            subprocess.run([ROOT / "bin/tscb", "recover", "--run", output, "--output", restored],
                            check=True, capture_output=True)
             self.assertEqual(restored.read_bytes(), struct.pack("<f", 16384.03125))
 

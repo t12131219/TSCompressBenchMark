@@ -3,7 +3,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from basebench.runner.alp import CODECS, encode, decode
+from tscb.runner.alp import CODECS, encode, decode
 ROOT=Path(__file__).resolve().parents[2]
 class AlpTests(unittest.TestCase):
  def test_float_widths_round_trip(self):
@@ -15,7 +15,7 @@ class AlpTests(unittest.TestCase):
 
 class AlpBackendTests(unittest.TestCase):
     def test_fused_decode_reports_vectors_and_preserves_bytes(self):
-        from basebench.runner.alp import Alp, BACKENDS
+        from tscb.runner.alp import Alp, BACKENDS
 
         codec = Alp(ROOT)
         raw = b"".join(struct.pack("<d", ((i % 39) * 0.125)) for i in range(4096))
@@ -31,7 +31,7 @@ class AlpBackendTests(unittest.TestCase):
             codec.check_backend("falp-avx2", 32)
 
     def test_report_only_executed_decode_paths(self):
-        from basebench.runner.execute import run
+        from tscb.runner.execute import run
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -55,7 +55,7 @@ class AlpBackendTests(unittest.TestCase):
                     self.assertEqual(stages["codec_decode"]["decode_paths"], [expected])
 
     def test_tail_padding_is_measured_separately_and_recovers_exact_rows(self):
-        from basebench.runner.execute import check, recover, run
+        from tscb.runner.execute import check, recover, run
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -80,7 +80,7 @@ class AlpBackendTests(unittest.TestCase):
                     self.assertEqual(dest.read_bytes(), struct.pack("<d", 0.125)*1024 + struct.pack("<d", 7.5))
 
     def test_npy_preserves_nonfinite_float_words(self):
-        from basebench.runner.execute import recover, run
+        from tscb.runner.execute import recover, run
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

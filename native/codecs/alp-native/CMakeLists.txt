@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(basebench_alp LANGUAGES CXX ASM)
+project(tscb_alp LANGUAGES CXX ASM)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_compile_options(-ffp-contract=off -fno-fast-math -fno-strict-aliasing)
@@ -33,4 +33,4 @@ target_compile_definitions(alp_native PRIVATE ALPN_HAVE_AVX2=${ALPN_HAVE_AVX2} A
 add_library(alp_adapter SHARED adapter/alp_adapter.cpp)
 target_include_directories(alp_adapter PRIVATE include)
 target_link_libraries(alp_adapter PRIVATE alp_native m)
-set_target_properties(alp_adapter PROPERTIES OUTPUT_NAME basebench_alp)
+set_target_properties(alp_adapter PROPERTIES OUTPUT_NAME tscb_alp)

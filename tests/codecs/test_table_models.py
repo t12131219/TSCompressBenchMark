@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner import corad, hire, series
-from basebench.runner.execute import check, prepare, recover, run
+from tscb.runner import corad, hire, series
+from tscb.runner.execute import check, prepare, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -148,7 +148,7 @@ class TableModels(unittest.TestCase):
             for example in ("hire-f64", "hire-multivariate-f64"):
                 cfg = work / (example + ".json")
                 config(example, cfg)
-                with self.subTest(example=example), patch("basebench.runner.hire.bind", return_value=lambda: 0):
+                with self.subTest(example=example), patch("tscb.runner.hire.bind", return_value=lambda: 0):
                     with self.assertRaisesRegex(ValueError, "requires an x86-64-v3 CPU"):
                         check(cfg, ROOT)
                     with self.assertRaisesRegex(ValueError, "requires an x86-64-v3 CPU"):

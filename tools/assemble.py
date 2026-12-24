@@ -74,7 +74,7 @@ def sample_data(destination):
 
 
 def common(destination):
-    for name in ("basebench", "bin", "configs", "examples", "licenses", "docs"):
+    for name in ("tscb", "bin", "configs", "examples", "licenses", "docs"):
         if (ROOT / name).is_dir():
             tree(ROOT / name, destination / name, "__pycache__", "bundled-runtime")
     for name in ("experiments", "workflows"):

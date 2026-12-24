@@ -5,4 +5,4 @@ set(QT_SOURCES
   ${SERF_UPSTREAM}/utils/input_bit_stream.cc ${SERF_UPSTREAM}/utils/output_bit_stream.cc ${SERF_UPSTREAM}/utils/elias_gamma_codec.cc)
 add_library(serf_qt_fixed SHARED ${QT_SOURCES})
 target_include_directories(serf_qt_fixed PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${SERF_UPSTREAM})
-set_target_properties(serf_qt_fixed PROPERTIES OUTPUT_NAME basebench_serf_qt)
+set_target_properties(serf_qt_fixed PROPERTIES OUTPUT_NAME tscb_serf_qt)

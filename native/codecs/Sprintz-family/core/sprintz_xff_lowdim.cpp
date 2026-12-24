@@ -1,3 +1,8 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+extern BB_INSTRUMENT_TLS uint64_t bb_sprintz_blocks __attribute__((visibility("hidden")));
+extern BB_INSTRUMENT_TLS uint64_t bb_sprintz_zero_residuals __attribute__((visibility("hidden")));
+#endif
 #include "native_compat.hpp"
 //
 //  sprintz3.cpp
@@ -155,6 +160,9 @@ int64_t compress_rowmajor_xff_rle_lowdim(const uint_t* src, uint32_t len,
         uint32_t header_bit_offset = 0;
         int b = 0;
         while (b < group_sz_blocks) { // for each block
+#ifdef TSCB_INSTRUMENT
+            ++bb_sprintz_blocks;
+#endif
 
             if (debug) printf("---- %d.%d\n", ngroups - 1, b);
 
@@ -189,6 +197,9 @@ int64_t compress_rowmajor_xff_rle_lowdim(const uint_t* src, uint32_t len,
 
                     int_t err = delta - prediction;
                     uint_t bits = ZIGZAG_ENCODE_SCALAR(err);
+#ifdef TSCB_INSTRUMENT
+                    bb_sprintz_zero_residuals += bits == 0;
+#endif
 
                     if (i % learning_downsample == learning_downsample - 1) {
                         // if (debug) printf("prev delta: %d\n", prev_delta);

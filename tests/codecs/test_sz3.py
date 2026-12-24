@@ -1,6 +1,6 @@
 import unittest
 
-from basebench.runner import sz3
+from tscb.runner import sz3
 from tests.codecs._sz_cases import SzCases
 
 

@@ -3,8 +3,8 @@ import struct
 from tempfile import TemporaryDirectory
 import unittest
 from pathlib import Path
-from basebench.runner import pcodec
-from basebench.runner.execute import check, recover, run
+from tscb.runner import pcodec
+from tscb.runner.execute import check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,7 +65,7 @@ class PcodecTests(unittest.TestCase):
                 self.assertEqual(encoded.data[:4], b"PCF1")
 
     def test_8_bit_requires_explicit_enable_and_level_is_recorded(self):
-        from basebench.inputs.assessment import SourceInputReject
+        from tscb.inputs.assessment import SourceInputReject
 
         with TemporaryDirectory() as temp:
             root = Path(temp)

@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.inputs.assessment import SourceInputReject
-from basebench.runner import mgardx
-from basebench.runner.execute import check, run
+from tscb.inputs.assessment import SourceInputReject
+from tscb.runner import mgardx
+from tscb.runner.execute import check, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -96,13 +96,61 @@ class MgardTests(unittest.TestCase):
                         conf.unlink()
                         table.unlink()
                         saved = output / 'values.bin'
-                        subprocess.run([ROOT / 'bin/basebench', 'recover',
+                        subprocess.run([ROOT / 'bin/tscb', 'recover',
                                         '--run', output, '--output', saved], cwd=ROOT, check=True, capture_output=True)
                         raw = pack(dtype, values(rows, cols))
                         wire = (output / 'frame.bin').read_bytes()
                         expected = mgardx.Codec(ROOT, selection).decode(wire, dtype, rows, cols).data
                         self.assertEqual(saved.read_bytes(), expected)
                         self.assertLessEqual(peak(dtype, raw, expected), info['target'])
+
+    def test_3d_grid_and_independent_recovery(self):
+        rows, cols, shape = 210, 2, [5, 7, 12]
+        for selection in mgardx.CODECS:
+            for dtype in mgardx.TYPE_CODES:
+                with self.subTest(selection=selection, dtype=dtype):
+                    tol = .01
+                    config, source = self.config(selection, dtype, rows, cols, {'tol': tol, 'field_shape': shape})
+                    self.assertEqual(check(config, ROOT)['field_shape'], shape)
+                    output = self.work / f'{selection}-{dtype}'
+                    record = run(ROOT, config, output)
+                    meta = json.loads((output / 'frame.json').read_text())
+                    self.assertEqual(record['codec_options']['field_shape'], shape)
+                    self.assertEqual(meta['codec_options']['field_shape'], shape)
+                    self.assertTrue(record['mgard_quality']['bound_met'], record['mgard_quality'])
+                    source.unlink()
+                    config.unlink()
+                    raw = pack(dtype, values(rows, cols))
+                    frame = (output / 'frame.bin').read_bytes()
+                    codec = mgardx.Codec(ROOT, selection)
+                    loose_error = None
+                    for epsilon in ((None, .0001) if selection == '94' else (None,)):
+                        target = output / 'recovered.bin'
+                        command = [ROOT / 'bin/tscb', 'recover', '--run', output, '--output', target]
+                        if epsilon is not None:
+                            command.extend(['--target-epsilon', str(epsilon)])
+                        subprocess.run(command, check=True, capture_output=True)
+                        restored = target.read_bytes()
+                        target.unlink()
+                        self.assertEqual(restored, codec.decode(frame, dtype, rows, cols,
+                                                                field_shape=shape, target=epsilon or 0).data)
+                        self.assertEqual(len(restored), len(raw))
+                        error = peak(dtype, raw, restored)
+                        self.assertLessEqual(error, epsilon or tol)
+                        if epsilon is None:
+                            loose_error = error
+                        else:
+                            self.assertLess(error, loose_error)
+
+    def test_invalid_field_shape(self):
+        for selection in mgardx.CODECS:
+            for shape in (None, [], '60', [3, 3, 3, 3], [True, 60], [2, 5, 6], [3., 4, 5], [3, 4, 6]):
+                with self.subTest(selection=selection, shape=shape):
+                    config, _ = self.config(selection, 'float64', 20, 3, {'field_shape': shape})
+                    with self.assertRaisesRegex(ValueError, 'field_shape'):
+                        check(config, ROOT)
+                    with self.assertRaisesRegex(ValueError, 'field_shape'):
+                        run(ROOT, config, self.work / 'rejected')
 
     def test_progressive_request_and_lossless_modes(self):
         dtype, rows = 'float64', 513

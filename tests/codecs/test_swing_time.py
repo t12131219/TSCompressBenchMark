@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner.execute import check, run
+from tscb.runner.execute import check, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,7 +49,7 @@ class SwingTimeTests(unittest.TestCase):
                         self.assertNotIn(name, stages)
                 source.unlink()
                 restored = work/'restored.bin'
-                result = json.loads(subprocess.check_output([ROOT/'bin/basebench', 'recover',
+                result = json.loads(subprocess.check_output([ROOT/'bin/tscb', 'recover',
                                     '--run', dest, '--output', restored], cwd=work))
                 self.assertEqual(result['dtype'], dtype)
                 self.assertEqual(restored.read_bytes(), struct.pack('<4'+fmt, 0, 4, 18, 40))
@@ -62,7 +62,7 @@ class SwingTimeTests(unittest.TestCase):
                 check(cfg, ROOT)
 
     def test_large_tolerance_is_applied_to_measured_points(self):
-        from basebench.runner.timed_models import Codec, options
+        from tscb.runner.timed_models import Codec, options
         anchor = 1.5 * 2. ** 127
         epsilon = 2. ** 127
         ticks = struct.pack('<2q', 0, 1)

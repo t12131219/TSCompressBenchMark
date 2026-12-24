@@ -3,6 +3,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+__attribute__((visibility("hidden"))) void bb_chimp_publish_instrument(bb_xor_counters);
+#ifndef CP_STREAM_ONLY
+static BB_INSTRUMENT_TLS bb_xor_counters last_instrument;
+void bb_chimp_publish_instrument(bb_xor_counters counters) { last_instrument = counters; }
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(leading_zeros_sum) "," BB_INSTRUMENT_FIELD(trailing_zeros_sum) "," BB_INSTRUMENT_FIELD(xor_zero_count) "}",
+    last_instrument.total_values, last_instrument.leading_zeros_sum, last_instrument.trailing_zeros_sum, last_instrument.xor_zero_count)
+#endif
+#endif
 _Static_assert(CHAR_BIT == 8, "8-bit bytes required");
 static const unsigned char levels[8] = {0,8,12,16,18,20,22,24};
 static const unsigned char codes[64] = {
@@ -112,6 +122,9 @@ cp_status cp_compress_ex(const void *values, size_t count, cp_options o, cp_buff
         ring=(uint64_t*)calloc(o.window,sizeof(uint64_t));
         if(!indices || !ring) { free(indices); free(ring); free(frame); return CP_NOMEM; }
     }
+#ifdef TSCB_INSTRUMENT
+    bb_xor_counters instrument = {.total_values = count};
+#endif
     for(i=0;i<=count;++i) {
         const uint64_t sentinel=o.width==64 ? UINT64_C(0x7ff8000000000000) : UINT64_C(0x7fc00000);
         uint64_t value=i==count ? sentinel : load_word(values,i,o.width),x;
@@ -135,6 +148,9 @@ cp_status cp_compress_ex(const void *values, size_t count, cp_options o, cp_buff
                  * binary64 deliberately keeps the candidate's tz. */
                 if(o.width==32) tz=x ? ctz64(x) : 32;
             } else tz=ctz64(x);
+#ifdef TSCB_INSTRUMENT
+            if(i<count) bb_instrument_xor(&instrument, x, o.width);
+#endif
             if(!x) {
                 write_bits(&w,0,2);
                 if(o.algorithm==CP_CHIMPN) write_bits(&w,ref,lg);
@@ -161,6 +177,9 @@ cp_status cp_compress_ex(const void *values, size_t count, cp_options o, cp_buff
         prev=value;
     }
     write_bits(&w,0,1); /* Exactly upstream close(): sentinel, zero, byte padding. */
+#ifdef TSCB_INSTRUMENT
+    bb_chimp_publish_instrument(instrument);
+#endif
     if(stream_bits) *stream_bits=w.bits;
     finish(&w); free(indices); free(ring);
     out->size=(size_t)((w.bits+7)/8); out->data=frame;

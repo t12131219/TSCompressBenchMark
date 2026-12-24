@@ -1,5 +1,5 @@
-#ifndef BASEBENCH_ELF_ADAPTER_H
-#define BASEBENCH_ELF_ADAPTER_H
+#ifndef TSCB_ELF_ADAPTER_H
+#define TSCB_ELF_ADAPTER_H
 #include <stddef.h>
 #include <stdint.h>
 int bb_elf_encode(int mode, int dtype, int lifecycle, const void *input, size_t count, size_t block_values,

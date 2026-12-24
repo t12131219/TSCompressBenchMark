@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #define AF_MAX 4096
+#ifdef TSCB_INSTRUMENT
+__attribute__((visibility("hidden"))) void af_publish_instrument(size_t n, size_t symbols, size_t alphabet);
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif

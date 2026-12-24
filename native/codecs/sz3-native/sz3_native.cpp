@@ -12,17 +12,25 @@ static constexpr std::array encoders = {encode<float>, encode<double>, encode<ui
 static constexpr std::array decoders = {decode<float>, decode<double>, decode<uint8_t>, decode<int8_t>,
     decode<uint16_t>, decode<int16_t>, decode<uint32_t>, decode<int32_t>, decode<uint64_t>, decode<int64_t>};
 
-static size_t data_size(int type, size_t rows, size_t cols) {
-    if (type < 0 || type >= 10 || !rows || !cols || rows > SIZE_MAX / cols / widths[type])
+static size_t data_size(int type, size_t r3, size_t r2, size_t r1) {
+    if (!r1 || (r3 && !r2))
         return 0;
-    return rows * cols * widths[type];
+    r2 = r2 ? r2 : 1;
+    r3 = r3 ? r3 : 1;
+    if (type < 0 || type >= 10 || r1 > SIZE_MAX / r2 / r3 / widths[type])
+        return 0;
+    return r1 * r2 * r3 * widths[type];
 }
 
-EXPORT int sz3_encode(const void* data, size_t size, int type, size_t rows, size_t cols,
+static SZ3::Config field_config(size_t r3, size_t r2, size_t r1) {
+    return r3 ? SZ3::Config(r3, r2, r1) : r2 ? SZ3::Config(r2, r1) : SZ3::Config(r1);
+}
+
+EXPORT int sz3_encode(const void* data, size_t size, int type, size_t r3, size_t r2, size_t r1,
                       int mode, double abs, double rel, double special,
                       void** out, size_t* used) {
     using namespace SZ3;
-    if (!data || !size || size != data_size(type, rows, cols) || !out || !used ||
+    if (!data || !size || size != data_size(type, r3, r2, r1) || !out || !used ||
         !std::isfinite(abs) || !std::isfinite(rel) || !std::isfinite(special) ||
         mode < 0 || mode > 5 || ((mode == 0 || mode == 2 || mode == 3) && abs <= 0) ||
         ((mode == 1 || mode == 2 || mode == 3) && rel <= 0) || (mode >= 4 && special <= 0))
@@ -31,7 +39,7 @@ EXPORT int sz3_encode(const void* data, size_t size, int type, size_t rows, size
     *used = 0;
     try {
         const int modes[] = {EB_ABS, EB_REL, EB_ABS_AND_REL, EB_ABS_OR_REL, EB_PSNR, EB_L2NORM};
-        Config config(rows, cols);
+        Config config = field_config(r3, r2, r1);
         config.errorBoundMode = modes[mode];
         config.absErrorBound = abs;
         config.relErrorBound = rel;
@@ -43,16 +51,15 @@ EXPORT int sz3_encode(const void* data, size_t size, int type, size_t rows, size
     }
 }
 
-EXPORT int sz3_decode(const void* payload, size_t size, int type, size_t rows, size_t cols,
+EXPORT int sz3_decode(const void* payload, size_t size, int type, size_t r3, size_t r2, size_t r1,
                       void** out, size_t* used) {
-    const size_t expected = data_size(type, rows, cols);
+    const size_t expected = data_size(type, r3, r2, r1);
     if (!payload || !size || !expected || !out || !used)
         return 1;
     *out = nullptr;
     *used = 0;
     try {
-        SZ3::Config config;
-        *out = decoders[type](config, payload, size, rows, cols);
+        *out = decoders[type](field_config(r3, r2, r1), payload, size);
         if (!*out)
             return 1;
         *used = expected;

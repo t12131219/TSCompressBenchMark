@@ -15,7 +15,11 @@
 #include "snappy/snappy.h"
 #include "lz/xz/src/liblzma/api/lzma.h"
 #include "zstd/lib/zstd.h"
-struct ln_context {ln_codec kind;int level;void *state=nullptr;ZSTD_CCtx *zc=nullptr;ZSTD_DCtx *zd=nullptr;};
+struct ln_context {ln_codec kind;int level;void *state=nullptr;ZSTD_CCtx *zc=nullptr;ZSTD_DCtx *zd=nullptr;
+#ifdef TSCB_INSTRUMENT
+    uint64_t instrument_input = 0, instrument_output = 0, instrument_blocks = 0, instrument_raw = 0;
+#endif
+};
 static bool valid(ln_codec c){return c>=LN_BROTLI&&c<LN_CODEC_COUNT;}
 static bool overlaps(const void *a,size_t n,const void *b,size_t m){if(!n||!m)return false;auto x=(uintptr_t)a,y=(uintptr_t)b;return x<y?y-x<n:x-y<m;}
 extern "C" const char *ln_codec_name(ln_codec c){static const char* names[]={"brotli","bzip2","deflate","lz4","lzsse2","lzsse8","snappy","xz","zstd"};return valid(c)?names[c]:"invalid";}
@@ -55,6 +59,16 @@ static int64_t xz(bool enc,int level,const void *in,size_t n,void *out,size_t ca
     s.next_in=(const uint8_t*)in;s.avail_in=n;s.next_out=(uint8_t*)out;s.avail_out=cap;
     ret=lzma_code(&s,LZMA_FINISH);int64_t used=ret==LZMA_STREAM_END?(int64_t)s.total_out:-1;lzma_end(&s);return used;
 }
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t input_bytes, output_bytes, block_count, raw_fallback_count;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(input_bytes) "," BB_INSTRUMENT_FIELD(output_bytes) "," BB_INSTRUMENT_FIELD(block_count) ","
+    BB_INSTRUMENT_FIELD(total_calls) "," BB_INSTRUMENT_FIELD(raw_fallback_count) "}",
+    last_instrument.input_bytes, last_instrument.output_bytes, last_instrument.block_count,
+    last_instrument.block_count, last_instrument.raw_fallback_count)
+#endif
 extern "C" ln_status ln_compress(ln_context *c,const void *in,size_t n,void *out,size_t cap,size_t *produced){
     if(!produced)return LN_INVALID;*produced=0;
     if(!c||n>LN_MAX_BLOCK||(!in&&n)||(!out&&cap)||overlaps(in,n,out,cap))return LN_INVALID;
@@ -72,7 +86,16 @@ extern "C" ln_status ln_compress(ln_context *c,const void *in,size_t n,void *out
         case LN_XZ:{int64_t r=xz(true,c->level,in,n,out,cap);if(r<0)return LN_CODEC_ERROR;z=(size_t)r;break;}
         case LN_ZSTD:if(ZSTD_isError(ZSTD_CCtx_setParameter(c->zc,ZSTD_c_compressionLevel,c->level))||ZSTD_isError(ZSTD_CCtx_setParameter(c->zc,ZSTD_c_contentSizeFlag,1)))return LN_CODEC_ERROR;z=ZSTD_compress2(c->zc,out,cap,in,n);if(ZSTD_isError(z))return LN_CODEC_ERROR;break;
         default:return LN_INVALID;}
-        if(z>cap)return LN_CODEC_ERROR;*produced=z;return LN_OK;
+        if(z>cap)return LN_CODEC_ERROR;
+#ifdef TSCB_INSTRUMENT
+        c->instrument_input += n;
+        c->instrument_output += z;
+        ++c->instrument_blocks;
+        // LZSSE defines a same-size result as a raw block.
+        c->instrument_raw += (c->kind == LN_LZSSE2 || c->kind == LN_LZSSE8) && z == n;
+        last_instrument = {c->instrument_input, c->instrument_output, c->instrument_blocks, c->instrument_raw};
+#endif
+        *produced=z;return LN_OK;
     }catch(const std::bad_alloc&){return LN_NOMEM;}catch(...){return LN_CODEC_ERROR;}
 }
 extern "C" ln_status ln_decompress(ln_context *c,const void *in,size_t n,void *out,size_t cap,size_t expected,size_t *produced){

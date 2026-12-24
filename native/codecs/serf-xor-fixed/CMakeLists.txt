@@ -14,4 +14,4 @@ set(SERF_SOURCES
 add_library(serf_xor_fixed SHARED ${SERF_SOURCES})
 target_include_directories(serf_xor_fixed PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${SERF_UPSTREAM})
 target_compile_options(serf_xor_fixed PRIVATE -Wall -Wextra)
-set_target_properties(serf_xor_fixed PROPERTIES OUTPUT_NAME basebench_serf_xor)
+set_target_properties(serf_xor_fixed PROPERTIES OUTPUT_NAME tscb_serf_xor)

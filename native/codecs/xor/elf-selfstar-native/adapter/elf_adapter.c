@@ -1,5 +1,8 @@
 #include "elf_adapter.h"
 #include "selfstar.h"
+#ifdef TSCB_INSTRUMENT
+#include "elf_instrument.h"
+#endif
 #include <string.h>
 #include <time.h>
 
@@ -41,6 +44,9 @@ int bb_elf_encode(int mode, int dtype, int lifecycle, const void *input, size_t 
     if (bit_capacity < blocks) return 1;
     sf_c *ctx = sf_c_create((sf_algorithm)mode, (sf_dtype)dtype);
     if (!ctx) return 2;
+#ifdef TSCB_INSTRUMENT
+    bb_elf_counters instrument = {0};
+#endif
     size_t offset = 0;
     int rc = 0;
     uint64_t wall_start = clock_ns(CLOCK_MONOTONIC), cpu_start = clock_ns(CLOCK_THREAD_CPUTIME_ID);
@@ -49,6 +55,9 @@ int bb_elf_encode(int mode, int dtype, int lifecycle, const void *input, size_t 
         size_t n = count - start < block_values ? count - start : block_values;
         size_t bits = 0, capacity = wire_capacity - offset;
         if (mode != SF_SELF_STAR && sf_c_reset(ctx) != SF_OK) { rc = 3; break; }
+#ifdef TSCB_INSTRUMENT
+        bb_elf_set_instrument(ctx, &instrument);
+#endif
         size_t width = (size_t)(dtype / 8);
         const unsigned char *src = (const unsigned char *)input + start * width;
         sf_status status = lifecycle ? encode_incremental(ctx, src, width, n, wire + offset, capacity, &bits)
@@ -61,6 +70,9 @@ int bb_elf_encode(int mode, int dtype, int lifecycle, const void *input, size_t 
     uint64_t wall_end = clock_ns(CLOCK_MONOTONIC), cpu_end = clock_ns(CLOCK_THREAD_CPUTIME_ID);
     sf_c_destroy(ctx);
     if (rc == 0) {
+#ifdef TSCB_INSTRUMENT
+        bb_elf_publish_instrument(instrument);
+#endif
         *wire_size = offset;
         *wall_ns = wall_end - wall_start;
         *cpu_ns = cpu_end - cpu_start;
@@ -106,6 +118,10 @@ int bb_elf_transport_encode(int mode, const double *input, size_t count, size_t 
     sf_c *state = sf_c_create((sf_algorithm)mode, SF_F64);
     if (!state) return SF_MEMORY;
     sf_status status = sf_c_transmit_reset(state);
+#ifdef TSCB_INSTRUMENT
+    bb_elf_counters instrument = {0};
+    bb_elf_set_instrument(state, &instrument);
+#endif
     size_t at = 0;
     uint64_t w0 = clock_ns(CLOCK_MONOTONIC), c0 = clock_ns(CLOCK_THREAD_CPUTIME_ID);
     for (size_t i = 0; i < count && !status; ++i) {
@@ -121,6 +137,9 @@ int bb_elf_transport_encode(int mode, const double *input, size_t count, size_t 
     }
     *cpu = clock_ns(CLOCK_THREAD_CPUTIME_ID) - c0;
     *wall = clock_ns(CLOCK_MONOTONIC) - w0;
+#ifdef TSCB_INSTRUMENT
+    if (status == SF_OK) bb_elf_publish_instrument(instrument);
+#endif
     *used = at;
     sf_c_destroy(state);
     return status;

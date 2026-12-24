@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from basebench.runner import apca, apca_payload
-from basebench.runner.execute import check, prepare, recover, run
-from basebench.runner.word import Codec
+from tscb.runner import apca, apca_payload
+from tscb.runner.execute import check, prepare, recover, run
+from tscb.runner.word import Codec
 
 ROOT = Path(__file__).resolve().parents[2]
 

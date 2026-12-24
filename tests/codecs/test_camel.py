@@ -5,9 +5,9 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.inputs.assessment import SourceInputReject
-from basebench.runner.camel import Codec, HEADER
-from basebench.runner.execute import check, run
+from tscb.inputs.assessment import SourceInputReject
+from tscb.runner.camel import Codec, HEADER
+from tscb.runner.execute import check, run
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +30,7 @@ class CamelTests(unittest.TestCase):
 
     def recover(self, output):
         target = self.work / 'restored.bin'
-        subprocess.run([ROOT / 'bin/basebench', 'recover', '--run', output, '--output', target],
+        subprocess.run([ROOT / 'bin/tscb', 'recover', '--run', output, '--output', target],
                        check=True, capture_output=True, text=True)
         return target.read_bytes()
 

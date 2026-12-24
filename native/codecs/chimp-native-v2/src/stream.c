@@ -7,6 +7,9 @@ struct cp_encoder {
     cp_options o; size_t limit,count,capacity,*indices;
     uint64_t *ring,prev; unsigned lg,stored,base,threshold,ringmask,keymask;
     uint8_t *frame; writer w; int closed;
+#ifdef TSCB_INSTRUMENT
+    bb_xor_counters instrument;
+#endif
 };
 static void stream_value(cp_encoder *s,uint64_t value) {
 
@@ -27,6 +30,10 @@ static void stream_value(cp_encoder *s,uint64_t value) {
                  * binary64 deliberately keeps the candidate's tz. */
                 if(s->o.width==32) tz=x ? ctz64(x) : 32;
             } else tz=ctz64(x);
+#ifdef TSCB_INSTRUMENT
+            uint64_t sentinel=s->o.width==64?UINT64_C(0x7ff8000000000000):UINT64_C(0x7fc00000);
+            if(value!=sentinel) bb_instrument_xor(&s->instrument, x, s->o.width);
+#endif
             if(!x) {
                 write_bits(&s->w,0,2);
                 if(s->o.algorithm==CP_CHIMPN) write_bits(&s->w,ref,s->lg);
@@ -78,6 +85,9 @@ cp_status cp_encoder_reset(cp_encoder *s) {
     if(!s) return CP_INVALID;
     if(s->indices) memset(s->indices,0,((size_t)s->keymask+1)*sizeof(size_t));
     if(s->ring) memset(s->ring,0,s->o.window*sizeof(uint64_t));
+#ifdef TSCB_INSTRUMENT
+    s->instrument=(bb_xor_counters){0};
+#endif
     s->count=0; s->prev=0; s->stored=65; s->closed=0;
     s->w.p=s->frame;
     s->w.bits=0; s->w.acc=0; s->w.used=0; return CP_OK;
@@ -117,6 +127,10 @@ cp_status cp_encoder_finish_ex(cp_encoder *s,cp_buffer *out,uint64_t *data_bits,
     bits=s->w.bits;
     stream_value(s,s->o.width==64?UINT64_C(0x7ff8000000000000):UINT64_C(0x7fc00000));
     --s->count; /* count remains the number of data words, excluding sentinel. */
+#ifdef TSCB_INSTRUMENT
+    s->instrument.total_values=s->count;
+    bb_chimp_publish_instrument(s->instrument);
+#endif
     write_bits(&s->w,0,1);
     if(data_bits) *data_bits=bits;
     if(stream_bits) *stream_bits=s->w.bits;

@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from basebench.runner import neats
-from basebench.runner.execute import check, recover, run
+from tscb.runner import neats
+from tscb.runner.execute import check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 

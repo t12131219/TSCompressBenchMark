@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.runner import elf
-from basebench.runner.execute import check, run
+from tscb.runner import elf
+from tscb.runner.execute import check, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +32,7 @@ class ElfLifecycleTests(unittest.TestCase):
                             run(ROOT, config, out)
                             self.assertEqual((out/'frame.bin').read_bytes(), expected)
                             restored = out/'restored.bin'
-                            subprocess.check_output([ROOT/'bin/basebench', 'recover', '--run', out, '--output', restored])
+                            subprocess.check_output([ROOT/'bin/tscb', 'recover', '--run', out, '--output', restored])
                             self.assertEqual(restored.read_bytes(), b'')
 
     def test_float64_large_blocks_and_short_tail(self):
@@ -99,7 +99,7 @@ class ElfLifecycleTests(unittest.TestCase):
             source.unlink()
             for selection in (3,4):
                 destination = work/f'out-{selection}'
-                recovered = json.loads(subprocess.check_output([ROOT/'bin/basebench', 'recover', '--run',
+                recovered = json.loads(subprocess.check_output([ROOT/'bin/tscb', 'recover', '--run',
                                                                   work/f'run-{selection}', '--output', destination], cwd=work))
                 directory, native, output = recovered['performance']['stages']
                 self.assertEqual([s['name'] for s in (directory, native, output)],

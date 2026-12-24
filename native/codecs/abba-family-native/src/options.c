@@ -29,7 +29,11 @@ int af_model_encode(size_t n,int alg,double mean,double sd,double start,
   }
   for(size_t j=0;j<m;j++)if(labels[j]>=k){free(c);return -1;}
   Model model={(uint32_t)n,(uint32_t)m,(uint32_t)k,alg,mean,sd,start,c,(uint32_t*)labels,lb,ib};
-  int rc=af_write(&model,out,cap,used);free(c);return rc;
+  int rc=af_write(&model,out,cap,used);
+#ifdef TSCB_INSTRUMENT
+  if (!rc) af_publish_instrument(n, m, k);
+#endif
+  free(c);return rc;
 }
 
 int af_qabba_codebook_fit(const double*x,size_t n,const af_train_options*t,af_qabba_codebook**book){

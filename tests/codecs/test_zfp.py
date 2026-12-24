@@ -6,8 +6,8 @@ import struct
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from basebench.runner import zfp
-from basebench.runner.execute import check, recover, run
+from tscb.runner import zfp
+from tscb.runner.execute import check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,7 +35,7 @@ class ZfpFieldTests(unittest.TestCase):
     def test_openmp_observations_report_actual_team_and_serial_decode(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            cli = ROOT / "bin" / "basebench"
+            cli = ROOT / "bin" / "tscb"
             config = ROOT / "examples" / "zfp-table-openmp-i32.json"
             results = []
             for limit in (1, 2):

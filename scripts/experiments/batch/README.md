@@ -7,7 +7,7 @@ scripts/experiments/batch/all.sh --data-manifest datasets/mine.json --incompatib
 scripts/experiments/batch/lossy.sh --control acf --output runs/acf --metrics cr,rmse,acf_mae --format md
 ```
 
-所有脚本接受 `basebench suite` 的选项。`all.sh`、`lossy.sh`、`lossless.sh` 和 `stream.sh` 分别默认选择所有编号、有损配置、无损配置和流式输入配置。标签筛选在同一字段内取并集，在不同字段间取交集。按标签查找时会搜索已登记的操作变体；`--all` 和显式的 `--selection` 默认使用代表配置，可用 `--all-variants` 增加已登记变体。
+所有脚本接受 `tscb suite` 的选项。`all.sh`、`lossy.sh`、`lossless.sh` 和 `stream.sh` 分别默认选择所有编号、有损配置、无损配置和流式输入配置。标签筛选在同一字段内取并集，在不同字段间取交集。按标签查找时会搜索已登记的操作变体；`--all` 和显式的 `--selection` 默认使用代表配置，可用 `--all-variants` 增加已登记变体。
 
 ## 数据与参数
 
@@ -35,10 +35,10 @@ scripts/experiments/batch/lossy.sh --control acf --output runs/acf --metrics cr,
 
 `--time-column` 可以使用列名或从零开始的列位置。已有时间声明的解析规则保持不变；未声明时使用 Unix 毫秒。使用新数据文件时，原文件的行起点、列选取和时间轴设置不再适用。`--incompatible record` 将不兼容用例及原因写入结果；`--incompatible fail` 在发现此类用例时终止。
 
-每个批量选项对应同名的 `BASEBENCH_*` 环境变量，例如 `BASEBENCH_DATA_DIR`、`BASEBENCH_DTYPE`、`BASEBENCH_CPU_BUDGET` 和 `BASEBENCH_PARAMS_JSON`。可重复选项的环境变量用逗号分隔；布尔环境变量接受 `1` 或 `0`。参数取值按命令行、环境变量、清单、代表配置的顺序确定。`--repetitions` 指定至少测量多少轮；可另用 `--min-encode-ms` 和 `--min-decode-ms` 指定累计编码和解码测量时长。两项时长和次数均达到要求时结束测量，结果记录实际次数和累计时长。
+每个批量选项对应同名的 `TSCB_*` 环境变量，例如 `TSCB_DATA_DIR`、`TSCB_DTYPE`、`TSCB_CPU_BUDGET` 和 `TSCB_PARAMS_JSON`。可重复选项的环境变量用逗号分隔；布尔环境变量接受 `1` 或 `0`。参数取值按命令行、环境变量、清单、代表配置的顺序确定。`--repetitions` 指定至少测量多少轮；可另用 `--min-encode-ms` 和 `--min-decode-ms` 指定累计编码和解码测量时长。两项时长和次数均达到要求时结束测量，结果记录实际次数和累计时长。
 
 ## 对比报告
 
-指定 `--metrics`、`--sort-by`、`--group-by`、`--format` 或 `--report-output` 时，脚本会为本次运行生成报告。默认报告路径为结果目录下的 `compare.csv` 或 `compare.md`。这些选项及 `--output` 同样可通过环境变量提供，例如 `BASEBENCH_OUTPUT=runs/elf` 和 `BASEBENCH_METRICS=cr,encode_ms`。
+指定 `--metrics`、`--sort-by`、`--group-by`、`--format` 或 `--report-output` 时，脚本会为本次运行生成报告。默认报告路径为结果目录下的 `compare.csv` 或 `compare.md`。这些选项及 `--output` 同样可通过环境变量提供，例如 `TSCB_OUTPUT=runs/elf` 和 `TSCB_METRICS=cr,encode_ms`。
 
 `cr` 使用逻辑输入字节数和完整交付字节数计算；`encode_mb_s` 和 `decode_mb_s` 使用十进制 MB。`stage_layout_ms` 汇总有记录的布局阶段，并分别列出编码方向与恢复方向的测量值。没有记录或不适用的指标留空。对比报告按时间交付、质量类型和恢复目标区分用例，并在每组内排序。

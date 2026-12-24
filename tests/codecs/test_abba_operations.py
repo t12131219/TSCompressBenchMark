@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner import native
-from basebench.runner.abba import Codec, options
-from basebench.runner.execute import run, recover, check
+from tscb.runner import native
+from tscb.runner.abba import Codec, options
+from tscb.runner.execute import run, recover, check
 
 ROOT = Path(__file__).resolve().parents[2]
 

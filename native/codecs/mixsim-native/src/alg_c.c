@@ -1,3 +1,11 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, segment_count;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(segment_count) "}",
+    last_instrument.total_values, last_instrument.segment_count)
+#endif
 #include "internal.h"
 /* Independent C11 segmentation/merging. Stable Java comparator ties use
    original positions, never a process-wide qsort comparator context. */
@@ -152,6 +160,12 @@ int ms_c_encode_time(const double *x, const int64_t *timestamps, size_t n,
   }
   uint32_t last = timestamps ? (uint32_t)timestamps[n - 1] : (uint32_t)(n - 1);
   int status = ms_write(result, count, last, alg, e, base, out, cap, used);
+#ifdef TSCB_INSTRUMENT
+  if (!status) {
+    last_instrument.total_values = n;
+    last_instrument.segment_count = count;
+  }
+#endif
   free(s);
   free(result);
   free(temp);

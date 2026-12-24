@@ -4,8 +4,8 @@ from pathlib import Path
 
 from unittest.mock import patch
 
-from basebench.runner import native
-from basebench.runner.lzbench import Blocks, CODECS, MAX_BLOCK, buffer_stages, decode, encode
+from tscb.runner import native
+from tscb.runner.lzbench import Blocks, CODECS, MAX_BLOCK, buffer_stages, decode, encode
 
 ROOT = Path(__file__).resolve().parents[2]
 

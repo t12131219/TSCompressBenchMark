@@ -15,7 +15,7 @@ if (MGARD_ENABLE_SYCL)
 endif()
 
 set(DATA_TYPE_LIST double float)
-set(NUM_DIM_LIST 1 2)
+set(NUM_DIM_LIST 1 2 3)
   
 function(MgardXGenerateSourceAllCombinations src_file_prefix)
   foreach(DEVICE_TYPE IN LISTS DEVICE_TYPE_LIST)
@@ -89,7 +89,7 @@ function(MgardXGenerateSourceAllDevices src_file_prefix)
 endfunction()
 
 function(MgardXGenerateSource3D src_file_prefix)
-  set(NUM_DIM_LIST 1 2)
+  set(NUM_DIM_LIST 1 2 3)
   foreach(DEVICE_TYPE IN LISTS DEVICE_TYPE_LIST)
     foreach(DATA_TYPE IN LISTS DATA_TYPE_LIST)
       foreach(NUM_DIM IN LISTS NUM_DIM_LIST)

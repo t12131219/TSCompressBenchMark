@@ -7,10 +7,10 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from basebench.runner import native
-from basebench.runner.execute import check, run, recover
-from basebench.runner.lzbench_extended import Codec, options
-from basebench.runner.series import train
+from tscb.runner import native
+from tscb.runner.execute import check, run, recover
+from tscb.runner.lzbench_extended import Codec, options
+from tscb.runner.series import train
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT/'datasets/codec-input-fixtures-v2/float64-1var-clean-05mb.csv'

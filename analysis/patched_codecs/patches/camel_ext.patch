@@ -1,0 +1,82 @@
+--- a/src/camel.c
++++ b/src/camel.c
+@@ -91,6 +91,15 @@
+         digits = 1;
+     *decimal = java_round(magnitude * (double)powers[digits]) % powers[digits];
+     return digits;
++}
++
++static bool decimal_exact(double value, unsigned decimal, unsigned digits)
++{
++    double magnitude = fabs(value), integer = floor(magnitude);
++    double scale = (double)powers[digits];
++    if (magnitude > integer && decimal == 0)
++        return false;
++    return (integer * scale + decimal) / scale == magnitude;
+ }
+ 
+ static void write_integer(struct writer *out, bool positive, int64_t delta)
+@@ -158,13 +167,13 @@
+         return CAMEL_INVALID_ARGUMENT;
+     *payload = NULL;
+     *payload_size = 0;
+-    if (!block_size || (count && !values) || count > (SIZE_MAX - 7) / 72)
++    if (!block_size || (count && !values) || count > (SIZE_MAX - 7) / 73)
+         return CAMEL_INVALID_ARGUMENT;
+     if (!count)
+         return CAMEL_OK;
+     size_t blocks = 1 + (count - 1) / block_size;
+-    /* 64 initial bits and at most 8 closing bits per block; 36 bits per delta. */
+-    size_t capacity = (72 * blocks + 36 * (count - blocks) + 7) / 8;
++    /* 64 initial bits and at most 8 closing bits per block; 65 bits per delta. */
++    size_t capacity = (72 * blocks + 65 * (count - blocks) + 7) / 8;
+     struct writer out = {calloc(capacity, 1), 0};
+     if (!out.bytes)
+         return CAMEL_NO_MEMORY;
+@@ -179,24 +188,23 @@
+         size_t position = i % block_size;
+         int64_t integer = (int32_t)value;
+         int64_t delta = integer - stored;
+-        if (position && (delta <= -65536 || delta >= 65536)) {
+-            status = CAMEL_DELTA_RANGE;
+-            break;
+-        }
+         unsigned decimal;
+         unsigned digits = split_decimal(fabs(value), &decimal);
+         if (!position) {
+-            int64_t magnitude = integer < 0 ? -integer : integer;
+-            double first = (double)(magnitude * powers[digits] + decimal) / (double)powers[digits];
+-            if (value < 0)
+-                first = -first;
+-            put(&out, bits(first), 64);
+-            stored = (int32_t)first;
++            put(&out, bits(value), 64);
+         } else {
+-            write_integer(&out, !(value < 0), delta);
+-            write_decimal(&out, decimal, digits);
+-            stored = integer;
+-        }
++            bool escape = delta <= -65536 || delta >= 65536 ||
++                          (value == 0 && signbit(value)) ||
++                          !decimal_exact(value, decimal, digits);
++            put(&out, escape, 1);
++            if (escape) {
++                put(&out, bits(value), 64);
++            } else {
++                write_integer(&out, !(value < 0), delta);
++                write_decimal(&out, decimal, digits);
++            }
++        }
++        stored = integer;
+         if (position == block_size - 1 || i == count - 1) {
+             put(&out, 0, 1);
+             out.bit += (8 - out.bit % 8) % 8;
+@@ -231,7 +239,7 @@
+     int64_t stored = 0;
+     for (size_t i = 0; i < count; ++i) {
+         size_t position = i % block_size;
+-        if (!position) {
++        if (!position || get(&in, 1)) {
+             out[i] = from_bits(get(&in, 64));
+             if (!valid_value(out[i]))
+                 goto invalid;

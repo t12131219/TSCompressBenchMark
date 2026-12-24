@@ -1,5 +1,5 @@
 {
-  "schema": "basebench-codec-registry-v1",
+  "schema": "tscb-codec-registry-v1",
   "selection_count": 88,
   "project_count": 34,
   "selections": [
@@ -283,7 +283,7 @@
       ],
       "algorithm": "Chimp",
       "project": "chimp-native-v2",
-      "native_target": "basebench_chimp",
+      "native_target": "tscb_chimp",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -339,7 +339,7 @@
       },
       "algorithm": "ChimpN",
       "project": "chimp-native-v2",
-      "native_target": "basebench_chimp",
+      "native_target": "tscb_chimp",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -414,7 +414,7 @@
       },
       "algorithm": "Gorilla / XORChunk",
       "project": "gorilla-native",
-      "native_target": "basebench_gorilla",
+      "native_target": "tscb_gorilla",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -476,7 +476,7 @@
       },
       "algorithm": "Gorilla XOR2",
       "project": "gorilla-xor2-native",
-      "native_target": "basebench_xor2",
+      "native_target": "tscb_xor2",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -533,7 +533,7 @@
       "source_contract": {
         "layout": "contiguous column",
         "source_entry": "alp::encoder, alp::decoder, alp::rd_encoder, FastLanes FFOR",
-        "container": "ALN2 (BaseBench framing for native vector data)",
+        "container": "ALN2 (TSCB framing for native vector data)",
         "vector_rows": 1024,
         "row_group_max_rows": 102400,
         "tail_vector": "fill with the first value of the incomplete vector; sample and restore the original rows",
@@ -583,7 +583,7 @@
       "source_contract": {
         "layout": "contiguous column",
         "source_entry": "alp::rd_encoder::init, encode, decode; FastLanes FFOR",
-        "container": "ALN2 (BaseBench framing for native vector data)",
+        "container": "ALN2 (TSCB framing for native vector data)",
         "vector_rows": 1024,
         "row_group_max_rows": 102400,
         "tail_vector": "fill with the first value of the incomplete vector; sample and restore the original rows",
@@ -3891,7 +3891,7 @@
           "candidates",
           "beta"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-66.json"
@@ -3937,7 +3937,7 @@
           "beta",
           "margin"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-67.json"
@@ -3982,7 +3982,7 @@
           "candidates",
           "beta"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-68.json"
@@ -4028,7 +4028,7 @@
           "beta",
           "data_states"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-69.json"
@@ -4075,7 +4075,7 @@
           "margin",
           "data_states"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-70.json"
@@ -4121,7 +4121,7 @@
           "beta",
           "data_states"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-71.json"
@@ -4166,7 +4166,7 @@
           "candidates",
           "changepoints"
         ],
-        "output": "shared changepoints and channel coefficients; stored by BaseBench as SPO1 (single column) or SPO2 (multiple columns)",
+        "output": "shared changepoints and channel coefficients; stored by TSCB as SPO1 (single column) or SPO2 (multiple columns)",
         "work_limit_parameter": "work_bytes"
       },
       "example": "examples/selection-72.json"
@@ -5365,7 +5365,7 @@
       ],
       "algorithm": "Camel",
       "project": "camel-native",
-      "native_target": "basebench_camel",
+      "native_target": "tscb_camel",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -5417,7 +5417,7 @@
       ],
       "algorithm": "FPZIP",
       "project": "fpzip-fxrz-native",
-      "native_target": "basebench_fpzip_fxrz",
+      "native_target": "tscb_fpzip_fxrz",
       "version": "1.3.0",
       "status": "implemented",
       "operations": [
@@ -5439,7 +5439,8 @@
         "columns": "one or homogeneous multiple columns",
         "time_axis": "none (V-only)",
         "precision": "0 for lossless; 2..32 for float32 or even values 4..64 for float64",
-        "dimensions": "row-major, nx=columns and ny=rows for tables",
+        "dimensions": "1D for a single column; nx=columns and ny=rows for tables by default",
+        "field_shape": "optional params.field_shape: one to three positive integers, fastest axis first, product equal to delivered value count; persisted in frame.json",
         "first_output": "block end"
       },
       "example": "examples/fpzip-f64.json",
@@ -5466,7 +5467,7 @@
       },
       "algorithm": "SZ2",
       "project": "sz2-native",
-      "native_target": "basebench_sz2",
+      "native_target": "tscb_sz2",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -5495,7 +5496,8 @@
           "uint64"
         ],
         "values": "finite floats; int64 range and uint64 maximum must fit in signed 64 bits",
-        "layout": "homogeneous vector or row-major two-dimensional array",
+        "layout": "homogeneous vector or row-major 2D array by default",
+        "field_shape": "optional params.field_shape: one to three positive integers, fastest axis last, product equal to delivered value count; persisted in frame.json",
         "timestamp": "not accepted",
         "modes": [
           "ABS",
@@ -5510,7 +5512,7 @@
           "float64"
         ],
         "execution": "serial encode/decode",
-        "delivery": "upstream native payload with BaseBench metadata"
+        "delivery": "upstream native payload with TSCB metadata"
       },
       "example": "examples/sz2-f64.json"
     },
@@ -5532,7 +5534,7 @@
       },
       "algorithm": "SZ3",
       "project": "sz3-native",
-      "native_target": "basebench_sz3",
+      "native_target": "tscb_sz3",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -5561,7 +5563,8 @@
           "uint64"
         ],
         "values": "finite floats; 64-bit integers strictly between -2^53 and 2^53",
-        "layout": "homogeneous vector or row-major two-dimensional array",
+        "layout": "homogeneous vector or row-major 2D array by default",
+        "field_shape": "optional params.field_shape: one to three positive integers, fastest axis last, product equal to delivered value count; persisted in frame.json",
         "timestamp": "not accepted",
         "modes": [
           "ABS",
@@ -5572,7 +5575,7 @@
           "L2"
         ],
         "execution": "serial encode/decode",
-        "delivery": "upstream native payload with BaseBench metadata"
+        "delivery": "upstream native payload with TSCB metadata"
       },
       "example": "examples/sz3-f64.json"
     },
@@ -5594,7 +5597,7 @@
       },
       "algorithm": "MGARD-X",
       "project": "mgard-x-native",
-      "native_target": "basebench_mgardx",
+      "native_target": "tscb_mgardx",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -5616,7 +5619,8 @@
           "float64"
         ],
         "values": "finite floats",
-        "layout": "uniform vector or row-major 2D grid; each axis at least 3 samples",
+        "layout": "uniform vector or row-major 2D grid by default; each axis has at least three samples",
+        "field_shape": "optional params.field_shape: one to three integers of at least three, fastest axis last, product equal to delivered value count; persisted in frame.json",
         "timestamp": "not accepted",
         "modes": [
           "abs",
@@ -5645,7 +5649,7 @@
       },
       "algorithm": "MDR-X",
       "project": "mgard-x-native",
-      "native_target": "basebench_mgardx",
+      "native_target": "tscb_mgardx",
       "version": "unique-v1",
       "status": "implemented",
       "operations": [
@@ -5668,7 +5672,8 @@
           "float64"
         ],
         "values": "finite floats",
-        "layout": "uniform vector or row-major 2D grid; each axis at least 3 samples",
+        "layout": "uniform vector or row-major 2D grid by default; each axis has at least three samples",
+        "field_shape": "optional params.field_shape: one to three integers of at least three, fastest axis last, product equal to delivered value count; persisted in frame.json",
         "timestamp": "not accepted",
         "modes": [
           "abs",

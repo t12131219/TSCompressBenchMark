@@ -21,7 +21,7 @@
 ./scripts/workflows/compare-formats.sh runs/formats-demo
 ./scripts/workflows/report-suite.sh runs/formats-demo runs/formats-demo.csv
 ./scripts/workflows/profile-stages.sh runs/stages-demo
-./bin/basebench report --run runs/stages-demo --output runs/stages-demo.csv --stages
+./bin/tscb report --run runs/stages-demo --output runs/stages-demo.csv --stages
 ```
 
 `workflows/run-selections.sh` 接受 `--progress auto|live|log|off`、`--progress-detail case` 和 `--verify-delivery`，可跟在输出目录和可选的套件配置路径之后。

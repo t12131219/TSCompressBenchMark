@@ -19,7 +19,11 @@ add_library(repaired_codec SHARED src/codec.cpp src/source_huff.cpp src/query_si
 target_compile_options(repaired_codec PRIVATE -mavx2 -mbmi -mbmi2 -mlzcnt -mpopcnt -fno-strict-aliasing)
 target_include_directories(repaired_codec PUBLIC include PRIVATE src core vendor/huff/common)
 target_link_libraries(repaired_codec PUBLIC selected_sprintz selected_huff m)
+if(TSCB_INSTRUMENT)
+  # Keep the two builds distinct when both adapters are loaded in one process.
+  set_target_properties(repaired_codec PROPERTIES OUTPUT_NAME repaired_codec_instrument)
+endif()
 add_library(sprintz_native_c SHARED src/sprintz_native.cpp)
 target_include_directories(sprintz_native_c PUBLIC include)
 target_link_libraries(sprintz_native_c PUBLIC repaired_codec)
-set_target_properties(sprintz_native_c PROPERTIES OUTPUT_NAME basebench_sprintz BUILD_RPATH_USE_ORIGIN ON INSTALL_RPATH "$ORIGIN")
+set_target_properties(sprintz_native_c PROPERTIES OUTPUT_NAME tscb_sprintz BUILD_RPATH_USE_ORIGIN ON INSTALL_RPATH "$ORIGIN")

@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 
-from basebench.runner.execute import check, recover, run
+from tscb.runner.execute import check, recover, run
 
 ROOT = Path(__file__).resolve().parents[2]
 

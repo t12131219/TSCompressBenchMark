@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner import mixsim, native
+from tscb.runner import mixsim, native
 
-from basebench.runner.execute import check, prepare, run
-from basebench.runner.mixsim import Codec, options
+from tscb.runner.execute import check, prepare, run
+from tscb.runner.mixsim import Codec, options
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,7 +62,7 @@ class MixSimTests(unittest.TestCase):
                     output = directory / name
                     record = run(ROOT, example, output)
                     decoded = directory / "recovered.bin"
-                    subprocess.run([sys.executable, "-B", "-m", "basebench", "recover", "--run", str(output),
+                    subprocess.run([sys.executable, "-B", "-m", "tscb", "recover", "--run", str(output),
                                     "--output", str(decoded)], cwd=ROOT, check=True, capture_output=True)
                     self.assertEqual(decoded.stat().st_size, len(prepared.values))
                     self.assertEqual(decoded.with_suffix(".bin.time.bin").read_bytes(), prepared.time_axis)
@@ -146,7 +146,7 @@ class MixSimTests(unittest.TestCase):
                     self.assertEqual(stages[mixsim.AXIS_COPY]["copied_bytes"], 13 * 8)
                     config.unlink()
                     restored = work / f"{selection}-restored.bin"
-                    result = subprocess.run([sys.executable, "-B", "-m", "basebench", "recover", "--run", str(case),
+                    result = subprocess.run([sys.executable, "-B", "-m", "tscb", "recover", "--run", str(case),
                                              "--output", str(restored)], cwd=ROOT, check=True, capture_output=True)
                     self.assertEqual(json.loads(result.stdout)["rows"], 13)
                     axis_output = restored.with_suffix(".bin.time.bin").read_bytes()

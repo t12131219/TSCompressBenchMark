@@ -1,3 +1,11 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, retained_coefficients, discarded_coefficients;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(retained_coefficients) "," BB_INSTRUMENT_FIELD(discarded_coefficients) "}",
+    last_instrument.total_values, last_instrument.retained_coefficients, last_instrument.discarded_coefficients)
+#endif
 /* Configurable profiles over the existing numerical algorithms. */
 #include "internal.h"
 #include <stdlib.h>
@@ -182,6 +190,11 @@ static int encode_paa(const double *x,size_t rows,size_t block,size_t segments,u
  ts_stage_time stamp=stage_start(report);
  memcpy(out,"TSF2",4);put32(out+4,TS_PAA);put32(out+8,rows);put32(out+12,FRAME_PAA_SEGMENTS);
  put32(out+16,block);put32(out+20,segments);put32(out+24,0);putf(out+28,0.);put32(out+36,at-40);
+#ifdef TSCB_INSTRUMENT
+ last_instrument.total_values = rows;
+ last_instrument.retained_coefficients = (1 + (rows - 1) / block) * segments;
+ last_instrument.discarded_coefficients = 0;
+#endif
  *written=at;
  if(report){
   stage_add(&report->frame,stamp);
@@ -275,6 +288,9 @@ static int encode_ex(int cpp,int a,const void*values,size_t n,const ts_options*o
  void*work=boundary<0?NULL:malloc(alloc*width);uint8_t*selected=calloc(alloc,1);ranked*rank=a==TS_WP?malloc(alloc*sizeof(ranked)):NULL;int rc=TS_MEMORY;size_t at=40;
  void*storage=calloc(alloc,width);double*coeff=storage;float*coeff32=storage;
  if((needs_input&&!input)||!coeff||!selected||(a==TS_WP&&!rank)||(boundary>=0&&!work))goto done;
+#ifdef TSCB_INSTRUMENT
+ uint64_t retained = 0, discarded = 0;
+#endif
  for(size_t start=0;start<n;start+=o->block_size){
   size_t m=n-start<o->block_size?n-start:o->block_size,p=a==TS_PAA||spectrum?m:pow2(m),total=a==TS_DFT?2*(p/2+1):p,k=0;
   if(needs_input){
@@ -347,6 +363,10 @@ static int encode_ex(int cpp,int a,const void*values,size_t n,const ts_options*o
    report->coefficient_bytes+=total*width;
    report->retained_bytes+=k*width;
   }
+#ifdef TSCB_INSTRUMENT
+  retained += k;
+  discarded += total - k;
+#endif
   stamp=stage_start(report);
   size_t bytes=16+entry*k;if(at>cap||bytes>cap-at){rc=TS_CAPACITY;goto done;}put32(out+at,m);put32(out+at+4,p);put32(out+at+8,total);put32(out+at+12,k);at+=16;
   for(size_t j=0;j<total;j++)if(selected[j]){put32(out+at,j);
@@ -358,6 +378,11 @@ static int encode_ex(int cpp,int a,const void*values,size_t n,const ts_options*o
  stamp=stage_start(report);
  memcpy(out,"TSF2",4);put32(out+4,a);put32(out+8,n);put32(out+12,frame_mode);put32(out+16,o->block_size);put32(out+20,(uint32_t)(o->level+1));put32(out+24,o->norm);putf(out+28,o->keep_fraction);put32(out+36,at-40);*w=at;rc=TS_OK;
  if(report)stage_add(&report->frame,stamp);
+#ifdef TSCB_INSTRUMENT
+ last_instrument.total_values = n;
+ last_instrument.retained_coefficients = retained;
+ last_instrument.discarded_coefficients = discarded;
+#endif
  done:free(input);free(storage);free(work);free(selected);free(rank);return rc;
 }
 static int decode_ex(int cpp,const uint8_t*b,size_t bytes,void*values,size_t cap,size_t max,size_t*n,int binary32,int only_haar,ts_stage_report *report){

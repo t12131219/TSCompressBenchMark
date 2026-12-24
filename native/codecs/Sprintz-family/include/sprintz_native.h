@@ -1,5 +1,5 @@
-#ifndef BASEBENCH_SPRINTZ_NATIVE_H
-#define BASEBENCH_SPRINTZ_NATIVE_H
+#ifndef TSCB_SPRINTZ_NATIVE_H
+#define TSCB_SPRINTZ_NATIVE_H
 #include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus

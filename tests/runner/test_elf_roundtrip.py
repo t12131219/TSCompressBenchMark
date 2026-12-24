@@ -14,7 +14,7 @@ class ElfRoundtripTests(unittest.TestCase):
             with self.subTest(config=config_name), tempfile.TemporaryDirectory() as temp:
                 run_dir = Path(temp) / "run"
                 restored = Path(temp) / "restored.bin"
-                subprocess.run([str(ROOT / "bin/basebench"), "run", "--config", str(ROOT / "examples" / config_name),
+                subprocess.run([str(ROOT / "bin/tscb"), "run", "--config", str(ROOT / "examples" / config_name),
                                 "--output", str(run_dir)], cwd=temp, check=True, capture_output=True, text=True)
                 record = json.loads((run_dir / "records.json").read_text())
                 frame = json.loads((run_dir / "frame.json").read_text())
@@ -26,7 +26,7 @@ class ElfRoundtripTests(unittest.TestCase):
                 self.assertGreater(record["decode_cpu_ns_median"], 0)
                 stages = {stage["name"]: stage for stage in record["performance"]["stages"]}
                 self.assertEqual(stages["codec_encode"]["cpu_ns"], record["encode_cpu_ns_median"])
-                recovered = json.loads(subprocess.check_output([ROOT / "bin/basebench", "recover", "--run", run_dir,
+                recovered = json.loads(subprocess.check_output([ROOT / "bin/tscb", "recover", "--run", run_dir,
                                                                  "--output", restored], cwd=temp))
                 native, copy, *joins = recovered["performance"]["stages"]
                 self.assertEqual(native["name"], "codec_decode")
@@ -51,7 +51,7 @@ class ElfRoundtripTests(unittest.TestCase):
                 config_path = temp / "config.json"
                 config_path.write_text(json.dumps(config))
                 run_dir = temp / "run"
-                subprocess.run([str(ROOT / "bin/basebench"), "run", "--config", str(config_path),
+                subprocess.run([str(ROOT / "bin/tscb"), "run", "--config", str(config_path),
                                 "--output", str(run_dir)], check=True, capture_output=True, text=True)
                 if extension == "csv":
                     expected = (run_dir / "frame.bin").read_bytes()
@@ -59,7 +59,7 @@ class ElfRoundtripTests(unittest.TestCase):
                     self.assertEqual((run_dir / "frame.bin").read_bytes(), expected)
 
     def test_gorilla_variants_preserve_timestamp_axis_across_recovery(self):
-        from basebench.inputs.typed_input import load
+        from tscb.inputs.typed_input import load
         for selection in (7, 8):
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:
                 temp = Path(temp)
@@ -69,9 +69,9 @@ class ElfRoundtripTests(unittest.TestCase):
                            "max_rows": 513}, "repetitions": 1}
                 config_path, run_dir, restored = temp / "config.json", temp / "run", temp / "values.bin"
                 config_path.write_text(json.dumps(config))
-                subprocess.run([str(ROOT / "bin/basebench"), "run", "--config", str(config_path),
+                subprocess.run([str(ROOT / "bin/tscb"), "run", "--config", str(config_path),
                                 "--output", str(run_dir)], check=True, capture_output=True, text=True)
-                subprocess.run([str(ROOT / "bin/basebench"), "recover", "--run", str(run_dir),
+                subprocess.run([str(ROOT / "bin/tscb"), "recover", "--run", str(run_dir),
                                 "--output", str(restored)], check=True, capture_output=True, text=True)
                 original = load({"input_mode": "typed", "fixture": {"manifest": str(manifest), "dataset": dataset},
                                  "max_rows": 513}, apply_operations=True, need_masks=True)
@@ -103,7 +103,7 @@ class ElfRoundtripTests(unittest.TestCase):
             }
             config_path, run_dir = temp / "config.json", temp / "run"
             config_path.write_text(json.dumps(config))
-            subprocess.run([str(ROOT / "bin/basebench"), "run", "--config", str(config_path),
+            subprocess.run([str(ROOT / "bin/tscb"), "run", "--config", str(config_path),
                             "--output", str(run_dir)], check=True, capture_output=True, text=True)
             record = json.loads((run_dir / "records.json").read_text())
             self.assertEqual(record["provenance"]["time_operation"], "drop")
@@ -114,7 +114,7 @@ class ElfRoundtripTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             run_dir = Path(temp) / "run"
             restored = Path(temp) / "restored.bin"
-            subprocess.run([str(ROOT / "bin/basebench"), "run", "--config", str(ROOT / "examples/elf-f64.json"),
+            subprocess.run([str(ROOT / "bin/tscb"), "run", "--config", str(ROOT / "examples/elf-f64.json"),
                             "--output", str(run_dir)], cwd=temp, check=True, capture_output=True, text=True)
             frame = json.loads((run_dir / "frame.json").read_text())
             record = json.loads((run_dir / "records.json").read_text())
@@ -132,7 +132,7 @@ class ElfRoundtripTests(unittest.TestCase):
             self.assertEqual(stages["elf_copy_output"]["copied_bytes"], record["input_bytes"])
             self.assertEqual(stages["codec_encode"]["output_bytes"], record["payload_bytes"])
             self.assertEqual(stages["codec_decode"]["output_bytes"], record["input_bytes"])
-            subprocess.run([str(ROOT / "bin/basebench"), "recover", "--run", str(run_dir),
+            subprocess.run([str(ROOT / "bin/tscb"), "recover", "--run", str(run_dir),
                             "--output", str(restored)], cwd=temp, check=True, capture_output=True, text=True)
             self.assertEqual(len(restored.read_bytes()), record["input_bytes"])
 

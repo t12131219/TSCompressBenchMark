@@ -198,7 +198,7 @@ void MetadataBase::Deserialize(const Bytes &wire) {
   dstype = data_structure_type::Cartesian_Grid_Uniform;
   dtype = dataset.n(1) ? data_type::Double : data_type::Float;
   shape = grid.list(2); total_dims = grid.n(1);
-  require(total_dims >= 1 && total_dims <= 2 && shape.size() == total_dims &&
+  require(total_dims >= 1 && total_dims <= 3 && shape.size() == total_dims &&
           std::all_of(shape.begin(), shape.end(), [](auto n) { return n > 0; }));
   auto err = h.sub(6);
   ebtype = err.n(1) ? error_bound_type::REL : error_bound_type::ABS;

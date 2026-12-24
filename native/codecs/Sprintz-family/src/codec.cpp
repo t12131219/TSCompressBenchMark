@@ -1,3 +1,15 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, block_count, zero_residual_count;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(block_count) "," BB_INSTRUMENT_FIELD(zero_residual_count) "}",
+    last_instrument.total_values, last_instrument.block_count, last_instrument.zero_residual_count)
+#endif
+#ifdef TSCB_INSTRUMENT
+BB_INSTRUMENT_TLS uint64_t bb_sprintz_blocks __attribute__((visibility("hidden")));
+BB_INSTRUMENT_TLS uint64_t bb_sprintz_zero_residuals __attribute__((visibility("hidden")));
+#endif
 #include "sf_codec.hpp"
 #include "native_bridge.hpp"
 #include "bounds.hpp"
@@ -59,6 +71,10 @@ Buffer Codec::encode(size_t n) {
  sz_mem::scope native_allocations;
  auto &a=*impl;
  const int k=config.algorithm;
+#ifdef TSCB_INSTRUMENT
+ bb_sprintz_blocks = 0;
+ bb_sprintz_zero_residuals = 0;
+#endif
  auto units=native_encode(config.width,k%2,config.path,a.in.p,n/(config.width/8),k>=2?a.tmp.p:a.out.p,config.ndims);
  if(units<0)throw std::runtime_error("native encode");
  size_t z=units*(config.width/8);
@@ -68,6 +84,9 @@ Buffer Codec::encode(size_t n) {
   z=sprintz_size(config,a.out.p,z+(config.width==16),n);
  }
  require(z<a.capacity);
+#ifdef TSCB_INSTRUMENT
+ last_instrument = {n / (config.width / 8), bb_sprintz_blocks, bb_sprintz_zero_residuals};
+#endif
  return {a.out.p,z};
 }
 void Codec::prepare_decode(const uint8_t *p, size_t z, size_t n) {

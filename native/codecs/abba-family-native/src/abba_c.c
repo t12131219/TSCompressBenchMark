@@ -1,5 +1,18 @@
 #include "internal.h"
 #include <omp.h>
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t total_values, symbol_count, alphabet_size;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(total_values) "," BB_INSTRUMENT_FIELD(symbol_count) "," BB_INSTRUMENT_FIELD(alphabet_size) "}",
+    last_instrument.total_values, last_instrument.symbol_count, last_instrument.alphabet_size)
+void af_publish_instrument(size_t n, size_t symbols, size_t alphabet) {
+  last_instrument.total_values = n;
+  last_instrument.symbol_count = symbols;
+  last_instrument.alphabet_size = alphabet;
+}
+#endif
 /* C11 implementation: flat work arrays and explicit lifetime management. */
 static double cost(const double *s, const double *t, int a, int z) {
   double v = s[z + 1] - s[a], u = t[z + 1] - t[a];
@@ -266,6 +279,9 @@ int af_qabba_encode(const double *x, size_t n, double start, const af_options *o
       Model model = {(uint32_t)n, (uint32_t)m, (uint32_t)k, 2, 0, 1, start, c, labels,
                      opt->length_bits, opt->increment_bits};
       status = af_write(&model, out, cap, used);
+#ifdef TSCB_INSTRUMENT
+      if (!status) af_publish_instrument(n, m, k);
+#endif
     } else status = k < 0 ? k : -1;
   }
   free(p);
@@ -374,6 +390,9 @@ static int encode_training(const double *y, size_t n, int alg, const af_options 
   Model q = {(uint32_t)n, 0, 0, alg, scaling.mean, scaling.sd, y[0], c, lab, opt->length_bits, opt->increment_bits};
   if (n == 1) {
     status = patched ? af_write_patches(&q, y, lengths, out, cap, used) : af_write(&q, out, cap, used);
+#ifdef TSCB_INSTRUMENT
+    if (!status) af_publish_instrument(n, q.m, q.k);
+#endif
     goto done;
   }
   unsigned serial = 1;
@@ -462,6 +481,9 @@ static int encode_training(const double *y, size_t n, int alg, const af_options 
   }
   if (patched) status = af_write_patches(&q, y, lengths, out, cap, used);
   else status = af_write(&q, out, cap, used);
+#ifdef TSCB_INSTRUMENT
+  if (!status) af_publish_instrument(n, q.m, q.k);
+#endif
 done:
   free(lengths);
   free(p);

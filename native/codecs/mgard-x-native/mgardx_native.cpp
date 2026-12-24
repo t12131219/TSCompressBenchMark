@@ -22,16 +22,20 @@ void require(bool ok) {
 }
 
 struct Grid {
+  DIM dimension;
   std::vector<SIZE> shape;
   data_type type;
   size_t bytes;
-  Grid(int dtype, size_t rows, size_t cols) {
-    require((dtype == 0 || dtype == 1) && rows >= 3 && (cols == 1 || cols >= 3));
+  Grid(int dtype, int ndims, const size_t *dims) {
+    require((dtype == 0 || dtype == 1) && ndims >= 1 && ndims <= 3 && dims);
+    dimension = static_cast<DIM>(ndims);
     type = dtype ? data_type::Double : data_type::Float;
-    size_t width = dtype ? sizeof(double) : sizeof(float);
-    require(rows <= SIZE_MAX / cols / width);
-    bytes = rows * cols * width;
-    shape = cols == 1 ? std::vector<SIZE>{rows} : std::vector<SIZE>{rows, cols};
+    bytes = dtype ? sizeof(double) : sizeof(float);
+    for (int i = 0; i < ndims; ++i) {
+      require(dims[i] >= 3 && dims[i] <= SIZE_MAX / bytes);
+      bytes *= dims[i];
+      shape.push_back(dims[i]);
+    }
   }
   MetadataBase check_header(const Bytes &header, operation_type operation) const {
     MetadataBase meta{};
@@ -176,15 +180,15 @@ template <class F> int call(const void *input, void **out, size_t *size, F fn) {
 #define EXPORT extern "C" __attribute__((visibility("default")))
 EXPORT void mgardx_free(void *p) { std::free(p); }
 
-EXPORT int mgardx_encode(const void *input, int dtype, size_t rows, size_t cols,
+EXPORT int mgardx_encode(const void *input, int dtype, int ndims, const size_t *dims,
                          double tol, double s, int mode, int threads,
                          void **out, size_t *size) {
   return call(input, out, size, [&] {
-    Grid grid(dtype, rows, cols);
+    Grid grid(dtype, ndims, dims);
     check_request(tol, s);
     require(tol > 0 && (mode == 0 || mode == 1));
     Threads workers(threads);
-    auto status = compress(grid.shape.size(), grid.type, grid.shape, tol, s,
+    auto status = compress(grid.dimension, grid.type, grid.shape, tol, s,
                            mode ? error_bound_type::REL : error_bound_type::ABS,
                            input, *out, *size, config_for(threads), false);
     require(status == compress_status_type::Success);
@@ -192,9 +196,9 @@ EXPORT int mgardx_encode(const void *input, int dtype, size_t rows, size_t cols,
 }
 
 EXPORT int mgardx_decode(const void *input, size_t input_size, int dtype,
-                         size_t rows, size_t cols, int threads, void **out, size_t *size) {
+                         int ndims, const size_t *dims, int threads, void **out, size_t *size) {
   return call(input, out, size, [&] {
-    Grid grid(dtype, rows, cols);
+    Grid grid(dtype, ndims, dims);
     auto header = mgard_header(input, input_size);
     auto meta = grid.check_header(header, operation_type::Compression);
     size_t blocks = 1;
@@ -214,16 +218,16 @@ EXPORT int mgardx_decode(const void *input, size_t input_size, int dtype,
   });
 }
 
-EXPORT int mdrx_encode(const void *input, int dtype, size_t rows, size_t cols,
+EXPORT int mdrx_encode(const void *input, int dtype, int ndims, const size_t *dims,
                        double tol, double s, int mode, int lossless, void **out, size_t *size) {
   return call(input, out, size, [&] {
-    Grid grid(dtype, rows, cols);
+    Grid grid(dtype, ndims, dims);
     check_request(tol, s);
     require(tol > 0 && (mode == 0 || mode == 1));
     double target = tol;
     if (mode) {
-      target = dtype ? absolute_request(static_cast<const double *>(input), rows * cols, tol, s)
-                     : absolute_request(static_cast<const float *>(input), rows * cols, tol, s);
+      target = dtype ? absolute_request(static_cast<const double *>(input), grid.bytes / (dtype ? 8 : 4), tol, s)
+                     : absolute_request(static_cast<const float *>(input), grid.bytes / (dtype ? 8 : 4), tol, s);
       check_request(target, s);
     }
     Config config = config_for(0);
@@ -235,7 +239,7 @@ EXPORT int mdrx_encode(const void *input, int dtype, size_t rows, size_t cols,
     config.lossless = choices[lossless];
     RefactoredMetadata meta;
     RefactorOutput data;
-    MDRefactor(grid.shape.size(), grid.type, grid.shape, input, meta, data, config, false);
+    MDRefactor(grid.dimension, grid.type, grid.shape, input, meta, data, config, false);
     Bytes metadata = meta.Serialize();
     size_t length = mdr_prefix + meta.header.size() + metadata.size();
     for (const auto &domain : meta.metadata)
@@ -262,10 +266,10 @@ EXPORT int mdrx_encode(const void *input, int dtype, size_t rows, size_t cols,
   });
 }
 
-EXPORT int mdrx_decode(const void *input, size_t input_size, int dtype, size_t rows,
-                       size_t cols, double target, void **out, size_t *size) {
+EXPORT int mdrx_decode(const void *input, size_t input_size, int dtype, int ndims,
+                       const size_t *dims, double target, void **out, size_t *size) {
   return call(input, out, size, [&] {
-    Grid grid(dtype, rows, cols);
+    Grid grid(dtype, ndims, dims);
     Reader r{static_cast<const Byte *>(input), input_size};
     require(!memcmp(r.take(4), "MDR1", 4));
     double saved_target = r.real(), s = r.real();

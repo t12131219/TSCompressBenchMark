@@ -1,5 +1,5 @@
-#ifndef BASEBENCH_CAMEL_NATIVE_H
-#define BASEBENCH_CAMEL_NATIVE_H
+#ifndef TSCB_CAMEL_NATIVE_H
+#define TSCB_CAMEL_NATIVE_H
 
 #include <stddef.h>
 #include <stdint.h>

@@ -9,9 +9,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner.execute import check, prepare, recover, run
-from basebench.runner.series import CODECS
-from basebench.runner import cameo, native
+from tscb.runner.execute import check, prepare, recover, run
+from tscb.runner.series import CODECS
+from tscb.runner import cameo, native
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -440,6 +440,6 @@ class NativeSeriesTests(unittest.TestCase):
             self.assertEqual(restored["bytes"], 328 * 8)
 
     def cli(self, *args):
-        result = subprocess.run([sys.executable, "-B", "-m", "basebench", *map(str, args)], cwd=ROOT,
+        result = subprocess.run([sys.executable, "-B", "-m", "tscb", *map(str, args)], cwd=ROOT,
                                 check=True, capture_output=True, text=True)
         return json.loads(result.stdout)

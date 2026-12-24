@@ -1,3 +1,17 @@
+#ifdef TSCB_INSTRUMENT
+#include "counters.h"
+static BB_INSTRUMENT_TLS struct {
+    uint64_t input_bytes, output_bytes, block_count, uncompressed_blocks;
+} last_instrument;
+BB_INSTRUMENT_GETTER("{" BB_INSTRUMENT_FIELD(input_bytes) "," BB_INSTRUMENT_FIELD(output_bytes) "," BB_INSTRUMENT_FIELD(block_count) "," BB_INSTRUMENT_FIELD(uncompressed_blocks) "}",
+    last_instrument.input_bytes, last_instrument.output_bytes, last_instrument.block_count, last_instrument.uncompressed_blocks)
+#endif
+#ifdef TSCB_INSTRUMENT
+__attribute__((visibility("hidden"))) void bb_entropy_publish_instrument(
+    size_t input, size_t output, size_t blocks, size_t raw) {
+    last_instrument = {input, output, blocks, raw};
+}
+#endif
 #include "entropy_port.hpp"
 #include <algorithm>
 #include <array>
@@ -181,6 +195,9 @@ void Codec::encode(const std::uint8_t* input, std::size_t size, Bytes& output, F
         put(output, block_size, 4); put(output, size, 8);
         put(output, count, 4);
     }
+#ifdef TSCB_INSTRUMENT
+    size_t raw_blocks = 0;
+#endif
     for (std::size_t p = 0; p < size; p += block_size) {
         const auto n = std::min(block_size, size - p);
         unsigned mode;
@@ -196,7 +213,13 @@ void Codec::encode(const std::uint8_t* input, std::size_t size, Bytes& output, F
             output.insert(output.end(), scratch_.begin(), scratch_.begin() + std::ptrdiff_t(c));
         }
         sample.payload_bytes += c;
+#ifdef TSCB_INSTRUMENT
+        raw_blocks += mode == 0;
+#endif
     }
+#ifdef TSCB_INSTRUMENT
+    bb_entropy_publish_instrument(size, output.size(), count, raw_blocks);
+#endif
     sample.capacity = output.capacity();
     sample.blocks = count;
 }

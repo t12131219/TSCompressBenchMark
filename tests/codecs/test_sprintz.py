@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from basebench.runner import sprintz
+from tscb.runner import sprintz
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'datasets/codec-input-fixtures-v2'
@@ -57,7 +57,7 @@ class SprintzTests(unittest.TestCase):
                 'fixture': {'manifest': str(FIXTURES / 'manifest.json'), 'dataset': name},
                 'skip_rows': 3, 'max_rows': 8193}}))
             def cli(*args):
-                output = subprocess.check_output([sys.executable, '-B', '-m', 'basebench', *map(str, args)], cwd=ROOT)
+                output = subprocess.check_output([sys.executable, '-B', '-m', 'tscb', *map(str, args)], cwd=ROOT)
                 return json.loads(output)
             info = cli('check', '--config', config)
             self.assertEqual(info['shape'], [8193, 4])

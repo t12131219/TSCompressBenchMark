@@ -3,7 +3,7 @@ import struct
 import unittest
 import zlib
 
-from basebench.runner import apca_payload
+from tscb.runner import apca_payload
 
 
 class ApcaPayloadTests(unittest.TestCase):

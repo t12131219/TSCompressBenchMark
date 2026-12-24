@@ -11,4 +11,4 @@ if [ "$#" -gt 0 ] && [ "${1#--}" = "$1" ]; then
     config=$1
     shift
 fi
-exec "$root/bin/basebench" suite --config "$config" --output "$output" "$@"
+exec "$root/bin/tscb" suite --config "$config" --output "$output" "$@"

@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from basebench.inputs.assessment import SourceInputReject
-from basebench.runner.execute import check, run
+from tscb.inputs.assessment import SourceInputReject
+from tscb.runner.execute import check, run
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,7 +40,7 @@ class ElfTransportTests(unittest.TestCase):
             source.unlink()
             for selection in (1, 2, 4):
                 raw = work / f'recovered-{selection}.bin'
-                subprocess.run([ROOT/'bin/basebench', 'recover', '--run', work/f'run-{selection}', '--output', raw],
+                subprocess.run([ROOT/'bin/tscb', 'recover', '--run', work/f'run-{selection}', '--output', raw],
                                check=True, capture_output=True, cwd=work)
                 self.assertEqual(raw.read_bytes(), struct.pack('<5d', *values))
 

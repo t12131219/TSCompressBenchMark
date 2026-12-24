@@ -8,24 +8,24 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from basebench.runner.delivery import Layout
+from tscb.runner.delivery import Layout
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class TableDeliveryTests(unittest.TestCase):
     def command(self, *args):
-        process = subprocess.run([ROOT / 'bin/basebench', *args], text=True, capture_output=True)
+        process = subprocess.run([ROOT / 'bin/tscb', *args], text=True, capture_output=True)
         self.assertEqual(process.returncode, 0, process.stderr)
         return json.loads(process.stdout)
 
     def test_layout_selection_when_avx2_is_unavailable(self):
-        from basebench.runner.delivery import bind
+        from tscb.runner.delivery import bind
 
         def without_avx2(lib, name, args, result):
             return (lambda: 0) if name == 'bb_layout_avx2' else bind(lib, name, args, result)
 
-        with patch('basebench.runner.delivery.bind', side_effect=without_avx2):
+        with patch('tscb.runner.delivery.bind', side_effect=without_avx2):
             with self.assertRaisesRegex(ValueError, 'unavailable on this CPU'):
                 Layout(ROOT, 'avx2')
             payload = bytes(range(128))
@@ -214,7 +214,7 @@ class TableDeliveryTests(unittest.TestCase):
                     doc['delivery'] = {'columns': 'joint'}
                     source.write_text(','.join(names) + '\n' + ','.join(map(str, rows[0])) + '\n')
                     config.write_text(json.dumps(doc))
-                    failure = subprocess.run([ROOT / 'bin/basebench', 'check', '--config', config],
+                    failure = subprocess.run([ROOT / 'bin/tscb', 'check', '--config', config],
                                              text=True, capture_output=True)
                     self.assertNotEqual(failure.returncode, 0)
                     self.assertIn('does not have a joint codec entry', failure.stderr)
@@ -228,7 +228,7 @@ class TableDeliveryTests(unittest.TestCase):
             doc = {'selection': 79, 'repetitions': 1, 'params': {'pair_layout': 'concat-int', 'pair_bits': 64},
                    'input': {'source': {'path': str(source), 'format': 'csv', 'header': True, 'dtype': 'int64', 'columns': ['x']}}}
             config.write_text(json.dumps(doc))
-            failure = subprocess.run([ROOT / 'bin/basebench', 'check', '--config', config], text=True, capture_output=True)
+            failure = subprocess.run([ROOT / 'bin/tscb', 'check', '--config', config], text=True, capture_output=True)
             self.assertNotEqual(failure.returncode, 0)
             self.assertIn('discards the first lane', failure.stderr)
             doc['delivery'] = {'columns': 'separate'}

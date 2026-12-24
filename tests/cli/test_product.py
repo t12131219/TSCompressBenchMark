@@ -6,11 +6,11 @@ import subprocess
 import tempfile
 import unittest
 
-from basebench.report import write
-from basebench.runner import lzbench
-from basebench.runner.execute import check, prepare, recover, run
-from basebench.runner.series import train
-from basebench.suite import execute
+from tscb.report import write
+from tscb.runner import lzbench
+from tscb.runner.execute import check, prepare, recover, run
+from tscb.runner.series import train
+from tscb.suite import execute
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "examples"
@@ -29,7 +29,7 @@ class ProductTests(unittest.TestCase):
                     result = run(ROOT, cfg, output / name)
                     self.assertEqual(result["status"], "passed")
                     restored = output / f"{name}.values"
-                    subprocess.run([ROOT / "bin/basebench", "recover", "--run", output / name,
+                    subprocess.run([ROOT / "bin/tscb", "recover", "--run", output / name,
                                     "--output", restored], check=True, capture_output=True)
                     self.assertEqual(restored.stat().st_size, len(inp.values))
                     if result["recovery_exact"]:
@@ -56,7 +56,7 @@ class ProductTests(unittest.TestCase):
             result = run(ROOT, path, output / "run")
             model.unlink()
             restored = output / "restored"
-            subprocess.run([ROOT / "bin/basebench", "recover", "--run", output / "run",
+            subprocess.run([ROOT / "bin/tscb", "recover", "--run", output / "run",
                             "--output", restored], check=True, capture_output=True)
             self.assertEqual(restored.stat().st_size, result["input_bytes"])
             names = {stage["name"] for stage in result["performance"]["stages"] if stage["scope"] == "adapter"}
@@ -64,13 +64,13 @@ class ProductTests(unittest.TestCase):
             self.assertGreaterEqual(len(names), 3)
 
     def test_external_axis_paths_and_suite_override(self):
-        from basebench.inputs.typed_input import digest
+        from tscb.inputs.typed_input import digest
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cwd = root / "calling directory"
             cwd.mkdir()
-            app = ROOT / "bin/basebench"
+            app = ROOT / "bin/tscb"
 
             def invoke(*args):
                 return json.loads(subprocess.check_output([app, *args], cwd=cwd))
@@ -157,7 +157,7 @@ class ProductTests(unittest.TestCase):
             skipped = {"name": "not-run", "skip_reason": "requires a separate GPU run"}
             positive = {"name": "npy", "config": elf, "repetitions": 1}
             cfg.write_text(json.dumps({"cases": [positive, negative, skipped]}))
-            command = [ROOT / "bin/basebench", "suite", "--config", cfg, "--output"]
+            command = [ROOT / "bin/tscb", "suite", "--config", cfg, "--output"]
             result = json.loads(subprocess.check_output([*command, work / "mixed"]))
             self.assertEqual(result["status"], "passed")
             self.assertEqual([row["status"] for row in result["cases"]], ["passed", "rejected_as_expected", "skipped"])
@@ -195,7 +195,7 @@ class ProductTests(unittest.TestCase):
             records = work / "one" / "records.json"
             original = records.read_bytes()
             dest = work / "one.csv"
-            command = [ROOT / "bin/basebench", "report", "--run", work / "one", "--output", dest, "--stages"]
+            command = [ROOT / "bin/tscb", "report", "--run", work / "one", "--output", dest, "--stages"]
             exported = json.loads(subprocess.check_output(command))
             with dest.open() as file:
                 rows = list(csv.DictReader(file))
@@ -219,7 +219,7 @@ class ProductTests(unittest.TestCase):
             cfg.write_text(json.dumps(config))
             result = run(ROOT, cfg, work / "run")
             dest = work / "samples.csv"
-            command = [ROOT / "bin/basebench", "report", "--run", work / "run", "--output", dest, "--stage-samples"]
+            command = [ROOT / "bin/tscb", "report", "--run", work / "run", "--output", dest, "--stage-samples"]
             exported = json.loads(subprocess.check_output(command))
             with dest.open() as file:
                 rows = list(csv.DictReader(file))
@@ -300,7 +300,7 @@ class ProductTests(unittest.TestCase):
                      "training": train_dir.name}
             fabba = {"name": "fabba", "config": str(EXAMPLES / "fabba-partitioned.json"),
                      "execution": {"native_threads": 2}}
-            command = [ROOT / "bin/basebench", "suite", "--config", suite, "--output"]
+            command = [ROOT / "bin/tscb", "suite", "--config", suite, "--output"]
 
             suite.write_text(json.dumps({"cpu_budget": 2, "workers": 1, "cases": [qabba, fabba]}))
             output = work / "parallel"
@@ -356,5 +356,5 @@ class ProductTests(unittest.TestCase):
 
 
 def read_example(name):
-    from basebench.runner.execute import load_config
+    from tscb.runner.execute import load_config
     return load_config(EXAMPLES / f"{name}.json")

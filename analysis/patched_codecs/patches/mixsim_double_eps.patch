@@ -1,0 +1,220 @@
+--- a/src/codec.c
++++ b/src/codec.c
+@@ -30,11 +30,11 @@
+   for (int i = 3; i >= 0; i--)
+     byte(w, (uint8_t)(v >> (8 * i)));
+ }
+-static void flt(Writer *w, double d) {
+-  float f = (float)d;
+-  uint32_t v;
+-  memcpy(&v, &f, 4);
+-  u32(w, v);
++static void f64(Writer *w, double d) {
++  uint64_t v;
++  memcpy(&v, &d, 8);
++  for (int i = 7; i >= 0; i--)
++    byte(w, (uint8_t)(v >> (8 * i)));
+ }
+ static uint32_t get(Reader *r) {
+   uint32_t v = 0;
+@@ -65,11 +65,12 @@
+     v = (v << 8) | r->p[r->at++];
+   return v;
+ }
+-static double getfloat(Reader *r) {
+-  uint32_t u = get32(r);
+-  float f;
+-  memcpy(&f, &u, 4);
+-  return f;
++static double getf64(Reader *r) {
++  uint64_t v = (uint64_t)get32(r) << 32;
++  v |= get32(r);
++  double d;
++  memcpy(&d, &v, 8);
++  return d;
+ }
+ static int32_t signed32(uint32_t v) {
+   return v <= INT32_MAX ? (int32_t)v
+@@ -85,13 +86,12 @@
+ }
+ int ms_validate_time(const double *x, const int64_t *timestamps, size_t n,
+                      int alg, double e) {
+-  if (!x || !n || n > MS_MAX || alg < 0 || alg > 1 || !isfinite(e) || e <= 0 ||
+-      !isfinite((float)e) || (float)e == 0)
++  if (!x || !n || n > MS_MAX || alg < 0 || alg > 1 || !isfinite(e) || e <= 0)
+     return -1;
+   if (timestamps && (timestamps[0] < 0 || timestamps[n - 1] > INT32_MAX))
+     return -1;
+   for (size_t j = 0; j < n; j++) {
+-    if (!isfinite(x[j]) || !isfinite((float)x[j]) ||
++    if (!isfinite(x[j]) ||
+         fabs(x[j] / e) > 2147483000.0)
+       return -1;
+     if (timestamps && j && timestamps[j] <= timestamps[j - 1])
+@@ -180,7 +180,7 @@
+       double a = ms_a(s[i]);
+       while (z < end && cmpnum(ms_a(s[z]), a) == 0)
+         z++;
+-      flt(w, a);
++      f64(w, a);
+       var(w, (uint32_t)(z - i));
+       uint32_t t = 0;
+       for (; i < z; i++) {
+@@ -201,7 +201,7 @@
+     return -2;
+   }
+   Writer w = {raw, 0, rawcap, 0};
+-  flt(&w, e);
++  f64(&w, e);
+   if (!alg)
+     var(&w, (uint32_t)base);
+   for (int type = 0; type < (alg == 1 ? 1 : 3); type++) {
+@@ -229,7 +229,7 @@
+         double a = ms_a(sorted[i]);
+         while (z < count && cmpnum(ms_a(sorted[z]), a) == 0)
+           z++;
+-        flt(&w, a);
++        f64(&w, a);
+         var(&w, (uint32_t)(z - i));
+         uint32_t prev = (uint32_t)quant(sorted[i], e) - (uint32_t)base;
+         var(&w, prev);
+@@ -250,7 +250,7 @@
+           uint32_t b = (uint32_t)quant(sorted[i], e) - (uint32_t)base;
+           var(&w, b - prev);
+           prev = b;
+-          flt(&w, ms_a(sorted[i]));
++          f64(&w, ms_a(sorted[i]));
+           u32(&w, sorted[i].t);
+         }
+       }
+@@ -303,7 +303,7 @@
+   if (ZSTD_isError(z) || z != rawsize)
+     goto done;
+   Reader r = {raw, z, 0, 0};
+-  double e = getfloat(&r);
++  double e = getf64(&r);
+   if (!isfinite(e) || e <= 0)
+     goto done;
+   uint32_t base = alg ? 0 : get(&r);
+@@ -319,7 +319,7 @@
+     if (r.failed || na > max)
+       goto done;
+     for (uint32_t j = 0; j < na; j++) {
+-      double a = getfloat(&r);
++      double a = getf64(&r);
+       uint32_t nt = get(&r), t = 0;
+       if (r.failed || nt > max)
+         goto done;
+@@ -328,7 +328,7 @@
+         if (dt > UINT32_MAX - t)
+           goto done;
+         t += dt;
+-        if (append(s, &m, max, t, a, (double)(float)(signed32(b) * e)))
++        if (append(s, &m, max, t, a, (signed32(b) * e)))
+           goto done;
+       }
+     }
+@@ -338,7 +338,7 @@
+     if (na > max)
+       goto done;
+     for (uint32_t i = 0; i < na; i++) {
+-      double a = getfloat(&r);
++      double a = getf64(&r);
+       uint32_t nt = get(&r), pb = get(&r);
+       if (r.failed || nt > max)
+         goto done;
+@@ -346,7 +346,7 @@
+         uint32_t b = get(&r) + base + pb;
+         pb = b - base;
+         uint32_t t = get32(&r);
+-        if (append(s, &m, max, t, a, (double)(float)(signed32(b) * e)))
++        if (append(s, &m, max, t, a, (signed32(b) * e)))
+           goto done;
+       }
+     }
+@@ -358,9 +358,9 @@
+       for (uint32_t j = 0; j < nt; j++) {
+         uint32_t b = get(&r) + base + pb;
+         pb = b - base;
+-        double a = getfloat(&r);
++        double a = getf64(&r);
+         uint32_t t = get32(&r);
+-        if (append(s, &m, max, t, a, (double)(float)(signed32(b) * e)))
++        if (append(s, &m, max, t, a, (signed32(b) * e)))
+           goto done;
+       }
+     }
+--- a/src/alg_c.c
++++ b/src/alg_c.c
+@@ -77,6 +77,50 @@
+     out[(*count)++] = v;
+   }
+ }
++static int error_within(double x, double y, double bound) {
++    double error = fabs(x-y);
++    if (error != bound) return error < bound;
++    /* Recover the rounding remainder of the absolute difference. */
++    double a = fabs(x), b = fabs(y);
++    double hi = fmax(a,b), lo = fmin(a,b);
++    double tail = signbit(x) == signbit(y) ? -lo : lo;
++    return tail <= error-hi;
++}
++
++static int by_time(const void *aa, const void *bb) {
++  const Segment *a = aa, *b = bb;
++  return a->t < b->t ? -1 : a->t > b->t;
++}
++
++/* Verify the serialized model at each input coordinate. If rounding moves a
++   model outside the bound, restart at that sample with a quantized constant. */
++static size_t check_segments(Segment *models, size_t count, Segment *checked,
++                             const double *x, const int64_t *t, size_t n, double e) {
++  qsort(models, count, sizeof(*models), by_time);
++  size_t row = 0, m = 0;
++  for (size_t i = 0; i < count; i++) {
++    Segment model = models[i];
++    uint32_t end = i+1 < count ? models[i+1].t : UINT32_MAX;
++    double a = ms_a(model);
++    int restart = 0;
++    while (row < n) {
++      uint32_t at = t ? (uint32_t)t[row] : (uint32_t)row;
++      if (at >= end) break;
++      double y = a * (double)(at-model.t) + model.b;
++      if (!restart && error_within(x[row], y, e)) {
++        if (at == model.t) checked[m++] = model;
++      } else {
++        restart = 1;
++        double b = ms_jround(x[row]/e)*e;
++        if (!error_within(x[row], b, e)) return 0;
++        checked[m++] = (Segment){at, 0, 0, 0, b, 0};
++      }
++      row++;
++    }
++  }
++  return m;
++}
++
+ int ms_c_encode_time(const double *x, const int64_t *timestamps, size_t n,
+                         int alg, double e, uint8_t *out,
+                         size_t cap, size_t *used) {
+@@ -159,7 +203,8 @@
+     }
+   }
+   uint32_t last = timestamps ? (uint32_t)timestamps[n - 1] : (uint32_t)(n - 1);
+-  int status = ms_write(result, count, last, alg, e, base, out, cap, used);
++  count = check_segments(result, count, s, x, timestamps, n, e);
++  int status = count ? ms_write(s, count, last, alg, e, base, out, cap, used) : -1;
+ #ifdef TSCB_INSTRUMENT
+   if (!status) {
+     last_instrument.total_values = n;
+--- a/src/internal.h
++++ b/src/internal.h
+@@ -14,7 +14,7 @@
+   double lo, hi, b;
+   int type;
+ } Segment;
+-static inline double ms_a(Segment s) { return (s.lo + s.hi) / 2; }
++static inline double ms_a(Segment s) { return s.lo / 2 + s.hi / 2; }
+ static inline double ms_jround(double v) {
+   double lower = floor(v);
+   return v - lower >= 0.5 ? lower + 1.0 : lower;
