@@ -9,6 +9,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from tscb.bench.discover import discover
@@ -19,7 +20,10 @@ from .run_corpus import _run_cases
 DEFAULT_BUDGET_SPECS = {
     **{s: {"sweep_param": "keep_fraction", "values": (0.02, 0.05, 0.125, 0.25, 0.5)} for s in ("52", "54", "55", "58", "59")},
     "53": {"sweep_param": "fraction", "values": (0.02, 0.05, 0.125, 0.25, 0.5)},
+    **{s: {"sweep_param": "rel_epsilon", "param_key": "epsilon", "values": (1e-4, 1e-3, 5e-3, 1e-2, 5e-2), "scale_by_range": True} for s in ("56", "57")},
     "61": {"sweep_param": "segments", "values": None},
+    **{s: {"sweep_param": "beta", "values": (0.01, 0.1, 1.0, 10.0, 100.0), "cap": 8192} for s in ("66", "67", "68", "69", "70", "71")},
+    "72": {"sweep_param": "changepoints", "values": (2, 4, 8, 16, 32), "cap": 8192},
     **{s: {"sweep_param": "budget", "values": (4, 8, 16, 32, 64), "cap": 8192} for s in ("73", "74", "75", "76", "77", "78")},
     **{s: {"sweep_param": "tol", "values": (0.01, 0.05, 0.1, 0.25, 0.5), "cap": 4096} for s in ("41", "42", "43")},
     **{s: {"sweep_param": "threshold", "values": (0.001, 0.005, 0.01, 0.05, 0.1), "cap": 65536} for s in ("44", "45", "46", "47")},
@@ -29,18 +33,50 @@ DEFAULT_BUDGET_SPECS = {
 }
 
 
-def _values(item, selection, max_rows):
+def _value_range(item, max_rows: int) -> float | None:
+    path = Path(item.path)
+    try:
+        if path.suffix.lower() == ".npy":
+            arr = np.load(path, mmap_mode="r", allow_pickle=False, max_header_size=65536)
+            if arr.dtype.names:
+                return None
+            sliced = np.asarray(arr[:max_rows], dtype=np.float64)
+        else:
+            delim = "," if path.suffix.lower() == ".csv" else None
+            try:
+                sliced = np.asarray(np.loadtxt(path, delimiter=delim, max_rows=max_rows), dtype=np.float64)
+            except ValueError:
+                sliced = np.asarray(np.genfromtxt(path, delimiter=delim, max_rows=max_rows), dtype=np.float64)
+    except (OSError, ValueError, TypeError):
+        return None
+    finite = sliced[np.isfinite(sliced)]
+    if finite.size == 0:
+        return None
+    span = float(np.max(finite) - np.min(finite))
+    return span if span > 0.0 and np.isfinite(span) else None
+
+
+def _values(item, selection, case_max_rows):
     spec = DEFAULT_BUDGET_SPECS[selection]
-    n = min(item.row_count, max_rows)
+    n = min(item.row_count, case_max_rows)
     if selection == "61":
         values = sorted({max(1, n // d) for d in (64, 32, 16, 8, 4)})
-        return [(s, {"block_rows": n}) for s in values if 1 <= s < n]
+        return [(s, {"block_rows": n}, {}) for s in values if 1 <= s < n]
     if selection == "90":
-        return [(v, {}) for v in spec["values"].get(item.dtype, ())]
+        return [(v, {}, {}) for v in spec["values"].get(item.dtype, ())]
+    if spec.get("scale_by_range"):
+        span = _value_range(item, n)
+        if span is None:
+            return []
+        key = spec["param_key"]
+        return [(rel, {key: rel * span}, {"sweep_abs_epsilon": rel * span}) for rel in spec["values"]]
     values = spec["values"]
-    if selection in {"73", "74", "75", "76", "77", "78"}:
+    if selection == "72":
+        limit = max(0, n - 3)
+        values = tuple(v for v in values if v <= limit)
+    elif selection in {"73", "74", "75", "76", "77", "78"}:
         values = tuple(v for v in values if v <= n and v >= (2 if selection in {"76", "77"} else 1))
-    return [(v, {}) for v in values]
+    return [(v, {}, {}) for v in values]
 
 
 def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, workers=1, resume=True, only_v=True) -> dict:
@@ -66,8 +102,15 @@ def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, wor
             if not compatible:
                 skipped += 1
                 continue
-            for value, extra in _values(item, selection, max_rows):
-                params = {**override, **extra, spec["sweep_param"]: value}
+            sweep_entries = _values(item, selection, case_max_rows)
+            if not sweep_entries:
+                skipped += 1
+                continue
+            for value, extra, extra_labels in sweep_entries:
+                param_key = spec.get("param_key", spec["sweep_param"])
+                params = {**override, **extra}
+                if param_key not in params:
+                    params[param_key] = value
                 source = {"path": str(item.path), "format": item.path.suffix.lower().lstrip(".")}
                 if item.columns_list:
                     source["columns"] = list(item.columns_list[:item.columns])
@@ -77,7 +120,7 @@ def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, wor
                           "params": params}
                 labels = {"dataset_id": item.dataset_id or item.path.stem, "path": str(item.path),
                           "dataset_path": str(item.path), "dtype": item.dtype, "layout": item.layout,
-                          "sweep_param": spec["sweep_param"], "sweep_value": value}
+                          "sweep_param": spec["sweep_param"], "sweep_value": value, **extra_labels}
                 cases.append((config, labels))
     output_dir = Path(output_dir); output_dir.mkdir(parents=True, exist_ok=True)
     work = output_dir / "_work" if resume else Path(tempfile.mkdtemp(prefix="budget-sweep-"))

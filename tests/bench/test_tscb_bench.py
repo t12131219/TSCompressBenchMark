@@ -202,7 +202,7 @@ def test_profile_timing_bounds_and_wave_overrides():
     plan = build_plan([item("missing", pool="missing_suite"), item("long", tier="S4_ultralong"),
                        item("field", layout="scientific_field"), item("tensor", layout="3d_temporal_tensor")],
                       profile="cr-full", selections=["1"], max_procs=1)
-    assert plan.rel_bounds == [0.0001, 0.01]
+    assert plan.rel_bounds == [0.0001, 0.001, 0.01]
     by_wave = {chunk.wave: chunk for chunk in plan.chunks}
     assert by_wave["11_missing_1d"].rel_bounds == [0.001]
     assert by_wave["07_values_1d_s4_ultralong"].rel_bounds == [0.001]
