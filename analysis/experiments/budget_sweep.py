@@ -1,0 +1,127 @@
+"""Run the native lossy budget and tolerance sweeps."""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import gzip
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+
+from tscb.bench.discover import discover
+from tscb.bench.planner import check_compatibility, load_limits
+
+from .run_corpus import _run_cases
+
+DEFAULT_BUDGET_SPECS = {
+    **{s: {"sweep_param": "keep_fraction", "values": (0.02, 0.05, 0.125, 0.25, 0.5)} for s in ("52", "54", "55", "58", "59")},
+    "53": {"sweep_param": "fraction", "values": (0.02, 0.05, 0.125, 0.25, 0.5)},
+    "61": {"sweep_param": "segments", "values": None},
+    **{s: {"sweep_param": "budget", "values": (4, 8, 16, 32, 64), "cap": 8192} for s in ("73", "74", "75", "76", "77", "78")},
+    **{s: {"sweep_param": "tol", "values": (0.01, 0.05, 0.1, 0.25, 0.5), "cap": 4096} for s in ("41", "42", "43")},
+    **{s: {"sweep_param": "threshold", "values": (0.001, 0.005, 0.01, 0.05, 0.1), "cap": 65536} for s in ("44", "45", "46", "47")},
+    **{s: {"sweep_param": "fraction", "values": (0.05, 0.1, 0.25, 0.5, 0.8), "cap": 65536} for s in ("48", "49", "50")},
+    "51": {"sweep_param": "swab_error", "values": (0.01, 0.05, 0.2, 0.5, 1.0), "cap": 65536},
+    "90": {"sweep_param": "prec", "values": {"float64": (16, 24, 32, 48, 0), "float32": (8, 12, 16, 24, 0)}},
+}
+
+
+def _values(item, selection, max_rows):
+    spec = DEFAULT_BUDGET_SPECS[selection]
+    n = min(item.row_count, max_rows)
+    if selection == "61":
+        values = sorted({max(1, n // d) for d in (64, 32, 16, 8, 4)})
+        return [(s, {"block_rows": n}) for s in values if 1 <= s < n]
+    if selection == "90":
+        return [(v, {}) for v in spec["values"].get(item.dtype, ())]
+    values = spec["values"]
+    if selection in {"73", "74", "75", "76", "77", "78"}:
+        values = tuple(v for v in values if v <= n and v >= (2 if selection in {"76", "77"} else 1))
+    return [(v, {}) for v in values]
+
+
+def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, workers=1, resume=True, only_v=True) -> dict:
+    if max_rows < 1 or workers < 1:
+        raise ValueError("max_rows and workers must be positive")
+    selections = tuple(str(x) for x in (selections or DEFAULT_BUDGET_SPECS))
+    unknown = [s for s in selections if s not in DEFAULT_BUDGET_SPECS]
+    if unknown:
+        raise ValueError(f"unknown selection: {unknown[0]}")
+    items = discover(inputs)
+    limits = load_limits()
+    cases, skipped = [], 0
+    for item in items:
+        for selection in selections:
+            spec = DEFAULT_BUDGET_SPECS[selection]
+            cap = spec.get("cap", max_rows)
+            case_max_rows = min(max_rows, item.row_count, cap)
+            if case_max_rows < 1:
+                skipped += 1
+                continue
+            clamped = dataclasses.replace(item, row_count=case_max_rows)
+            compatible, _, override = check_compatibility(clamped, selection, only_v=only_v, limits=limits)
+            if not compatible:
+                skipped += 1
+                continue
+            for value, extra in _values(item, selection, max_rows):
+                params = {**override, **extra, spec["sweep_param"]: value}
+                source = {"path": str(item.path), "format": item.path.suffix.lower().lstrip(".")}
+                if item.columns_list:
+                    source["columns"] = list(item.columns_list[:item.columns])
+                config = {"selection": selection, "input": {"source": source, "max_rows": case_max_rows},
+                          "repetitions": 1, "execution": {"native_threads": 1, "warmup": 0},
+                          "delivery": {"time_mode": "tv" if (not only_v and item.layout in {"tv", "structured_tv"}) else "only-v"},
+                          "params": params}
+                labels = {"dataset_id": item.dataset_id or item.path.stem, "path": str(item.path),
+                          "dataset_path": str(item.path), "dtype": item.dtype, "layout": item.layout,
+                          "sweep_param": spec["sweep_param"], "sweep_value": value}
+                cases.append((config, labels))
+    output_dir = Path(output_dir); output_dir.mkdir(parents=True, exist_ok=True)
+    work = output_dir / "_work" if resume else Path(tempfile.mkdtemp(prefix="budget-sweep-"))
+    try:
+        rows = _run_cases(cases, work, "budget_sweep", resume=resume, workers=workers, skip_features=True,
+                          cleanup_binaries=True, export=True, csv_only=True)
+        csv_path = output_dir / "budget_sweep.csv.gz"
+        tmp_csv = csv_path.with_suffix(csv_path.suffix + ".tmp")
+        source_csv = work / "budget_sweep.csv"
+        if source_csv.exists():
+            with source_csv.open("rb") as src, gzip.open(tmp_csv, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        else:
+            with gzip.open(tmp_csv, "wt", encoding="utf-8", newline="") as dst:
+                rows.to_csv(dst, index=False)
+        tmp_csv.replace(csv_path)
+        statuses = rows.get("status", pd.Series(dtype=str))
+        passed = int(statuses.isin(["passed", "ok"]).sum())
+        failed = int((statuses == "failed").sum())
+        summary = {"total_items": len(items), "total_cases": len(cases), "passed": passed, "failed": failed,
+                   "skipped": skipped, "selections": list(selections), "csv_path": str(csv_path)}
+        tmp_json = output_dir / "budget_sweep_summary.json.tmp"
+        tmp_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        tmp_json.replace(output_dir / "budget_sweep_summary.json")
+        return summary
+    finally:
+        if not resume:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", "--manifest", dest="inputs", required=True, nargs="+", type=Path)
+    parser.add_argument("--selections", nargs="+", default=None)
+    parser.add_argument("--max-rows", type=int, default=65536)
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--no-resume", action="store_true")
+    parser.add_argument("--allow-tv", action="store_true")
+    args = parser.parse_args(argv)
+    run_budget_sweep(args.inputs, args.output_dir, selections=args.selections, max_rows=args.max_rows,
+                     workers=args.workers, resume=not args.no_resume, only_v=not args.allow_tv)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
