@@ -2,6 +2,7 @@ from __future__ import annotations
 import ctypes
 import json
 import math
+import re
 import statistics
 import struct
 import sys
@@ -945,13 +946,32 @@ def _serf_encode_observed(codec, values, dtype, rows, info, observe):
 _TIMING_OPTIONS = {"warmup", "cache_regime", "llc_bytes"}
 
 
+def _default_llc_bytes():
+    if not sys.platform.startswith("linux"):
+        return 16 * 1024 * 1024
+    caches = set()
+    for path in Path("/sys/devices/system/cpu").glob("cpu*/cache/index3"):
+        try:
+            shared = (path / "shared_cpu_list").read_text(encoding="utf-8").strip()
+            raw_size = (path / "size").read_text(encoding="utf-8").strip()
+            match = re.fullmatch(r"(\d+)\s*([KMG])?", raw_size, re.IGNORECASE)
+            if not match:
+                continue
+            size = int(match.group(1)) * {None: 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}[match.group(2).upper() if match.group(2) else None]
+            caches.add((shared, size))
+        except (OSError, ValueError):
+            continue
+    total = sum(size for _, size in caches)
+    return total if total > 0 else 16 * 1024 * 1024
+
+
 def _timing_options(doc):
     execution = doc.get("execution", {})
     if not isinstance(execution, dict):
         raise ValueError("execution must be an object")
     warmup = execution.get("warmup", 1)
     cache_regime = execution.get("cache_regime", "hot_cache")
-    llc_bytes = execution.get("llc_bytes", 16 * 1024 * 1024)
+    llc_bytes = execution.get("llc_bytes", _default_llc_bytes())
     if type(warmup) is not int or warmup < 0:
         raise ValueError("execution.warmup must be a nonnegative integer")
     if cache_regime not in ("hot_cache", "cold_cache"):
@@ -979,7 +999,7 @@ def _latency_distribution(direction, samples):
 
 def _flush_cache(scratch):
     # Read one byte per cache line across the entire buffer.
-    scratch[::64]
+    sum(memoryview(scratch)[::64])
 
 
 def _mallinfo_reader():
@@ -1258,9 +1278,12 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
             decode_after = _process_memory(read_heap)
         return finished
 
-    while warmups_left or len(encode_wall) < minimum_repetitions or total_encode < min_encode or total_decode < min_decode:
-        if len(encode_wall) == 1000:
-            raise ValueError('minimum measurement times were not reached in 1000 repetitions')
+    max_timed_repetitions = max(minimum_repetitions, 1000)
+    while (
+        warmups_left
+        or len(encode_wall) < minimum_repetitions
+        or ((total_encode < min_encode or total_decode < min_decode) and len(encode_wall) < max_timed_repetitions)
+    ):
         measuring = warmups_left == 0
         observe = observer if measuring and not encode_wall else None
         forward_finished = encode_after = decode_before = decode_after = None

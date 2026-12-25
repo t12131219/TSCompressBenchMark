@@ -327,3 +327,21 @@ def test_native_chimp_accumulates_blocks_and_matches_nonzero_xors(tmp_path):
                                       "xor_tz_le5_ratio": .5})
     repeated = run_instrumented_case(config, tmp_path / "instrumented_again")["counters"]
     assert repeated == observed
+
+
+def test_flush_cache_uses_byte_buffer_without_error():
+    from tscb.runner.execute import _flush_cache
+    _flush_cache(bytearray(4096))
+
+
+def test_min_measurement_window_caps_at_1000_repetitions(tmp_path):
+    source = _source(tmp_path, np.arange(32, dtype=np.float64), "tiny_cap")
+    record = _run(tmp_path, {
+        "selection": 1,
+        "repetitions": 2,
+        "min_encode_ms": 100,
+        "min_decode_ms": 100,
+        "input": source,
+        "execution": {"warmup": 0},
+    }, "capped")
+    assert 2 <= len(record["performance"]["repetitions"]) <= 1000

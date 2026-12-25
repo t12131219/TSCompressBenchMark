@@ -192,3 +192,82 @@ def test_compact_prune_verified_merges_multi_chunk_failures(tmp_path):
     with gzip.open(wave / "failed_cases.jsonl.gz", "rt", encoding="utf-8") as handle:
         selections = {json.loads(line)["row"]["selection"] for line in handle if line.strip()}
     assert selections == {"7", "8"}
+
+
+def test_profile_timing_bounds_and_wave_overrides():
+    from tscb.bench.discover import BenchItem
+    from tscb.bench.planner import build_plan
+    def item(name, tier="small", layout="v", pool=None):
+        return BenchItem(Path(name), "float64", row_count=100, columns=1, size_tier=tier, layout=layout, pool=pool)
+    plan = build_plan([item("missing", pool="missing_suite"), item("long", tier="S4_ultralong"),
+                       item("field", layout="scientific_field"), item("tensor", layout="3d_temporal_tensor")],
+                      profile="cr-full", selections=["1"], max_procs=1)
+    assert plan.rel_bounds == [0.0001, 0.01]
+    by_wave = {chunk.wave: chunk for chunk in plan.chunks}
+    assert by_wave["11_missing_1d"].rel_bounds == [0.001]
+    assert by_wave["07_values_1d_s4_ultralong"].rel_bounds == [0.001]
+    assert all(by_wave[wave].force_subprocess for wave in ("07_values_1d_s4_ultralong", "09_tensor_3d", "10_scientific_field"))
+    strict = build_plan([], profile="strict-timing", selections=[], max_procs=1)
+    assert strict.require_native_build
+
+
+def test_quadratic_and_native_tv_filters():
+    from tscb.bench.discover import BenchItem
+    from tscb.bench.planner import check_compatibility
+    item = BenchItem(Path("x"), "float64", row_count=100, columns=1, size_tier="S4_ultralong")
+    assert not check_compatibility(item, "41")[0]
+    val_1d = BenchItem(Path("v1d"), "float64", layout="1d_values", row_count=10)
+    assert check_compatibility(val_1d, "7", only_v=False)[0]
+    assert not check_compatibility(val_1d, "62", only_v=False)[0]
+    tv = BenchItem(Path("tv"), "float64", layout="tv", row_count=10, timestamps=(1.0, 2.0))
+    assert all(check_compatibility(tv, selection)[0] for selection in ("7", "62", "83"))
+    assert all(not check_compatibility(tv, selection)[0] for selection in ("1", "9", "40", "66"))
+    stv = BenchItem(Path("stv"), "float64", layout="structured_tv", row_count=10, timestamps=(1.0, 2.0))
+    assert all(check_compatibility(stv, selection)[0] for selection in ("7", "62", "83"))
+    assert all(not check_compatibility(stv, selection)[0] for selection in ("1", "9", "66"))
+    stv_bad = BenchItem(Path("stv_bad"), "float64", layout="structured_tv", row_count=10, timestamps=(2.0, 1.0))
+    assert not check_compatibility(stv_bad, "83")[0]
+
+
+def test_discover_manifest_fast_path_and_missing_suite_wave(tmp_path, monkeypatch):
+    from tscb.bench.planner import wave_category
+    root = tmp_path / "datasets_final_missing"
+    root.mkdir()
+    np.save(root / "imp.npy", np.ones(16, dtype="float64"))
+    (root / "canonical_manifest.json").write_text(json.dumps({
+        "datasets": [{
+            "path": "imp.npy",
+            "dataset_id": "imp",
+            "layout": "1d_values",
+            "dtype": "float64",
+            "row_count": 16,
+            "columns": ["v"],
+            "has_missing": False,
+            "pool": "missing_suite",
+            "file_size_bytes": 256,
+        }]
+    }), encoding="utf-8")
+
+    def _forbid_np_load(*args, **kwargs):
+        raise AssertionError("manifest fast path should not call np.load for non-tv .npy")
+
+    monkeypatch.setattr(np, "load", _forbid_np_load)
+    items = discover([tmp_path])
+    assert len(items) == 1
+    assert items[0].row_count == 16 and items[0].pool == "missing_suite"
+    assert wave_category(items[0]) == "11_missing_1d"
+
+
+def test_strict_profile_rejects_instrumented_build(tmp_path):
+    from tscb.bench.planner import build_plan
+    from tscb.bench.scheduler import run_plan
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "CMakeCache.txt").write_text("TSCB_INSTRUMENT:BOOL=ON\n", encoding="utf-8")
+    plan = build_plan([], profile="strict-timing", selections=[], max_procs=1)
+    try:
+        run_plan(plan, tmp_path / "out", build_dir=build)
+    except ValueError as exc:
+        assert str(exc) == "profile requires a non-instrumented native build"
+    else:
+        raise AssertionError("instrumented build was accepted")

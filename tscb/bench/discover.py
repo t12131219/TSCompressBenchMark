@@ -45,9 +45,10 @@ def _read(path: Path, metadata=None):
                 vals = [a[n] for n in names[1:]]
                 cols = len(vals); rows = len(a); dtype = str(vals[0].dtype) if vals else str(a.dtype)
                 ts = tuple(float(x) for x in np.asarray(a[time_name])[: min(rows, 10000)])
-                return _make(path, dtype, rows, cols, a.nbytes, "tv", ts, "unix_ms", metadata)
+                return _make(path, dtype, rows, cols, a.nbytes, "tv", ts, metadata.get("time_unit") or "unix_ms", metadata)
             rows = int(a.shape[0]) if a.ndim else 1; cols = math.prod(a.shape[1:]) if a.ndim > 1 else 1
-            return _make(path, str(a.dtype), rows, cols, int(a.nbytes), "v", None, None, metadata, np.isnan(a).any() if a.dtype.kind == "f" else False)
+            missing = metadata["has_missing"] if "has_missing" in metadata else (np.isnan(a).any() if a.dtype.kind == "f" else False)
+            return _make(path, str(a.dtype), rows, cols, int(a.nbytes), "v", None, None, metadata, missing)
         with path.open(newline="", encoding="utf-8", errors="replace") as f:
             sample = f.read(4096); f.seek(0)
             try:
@@ -113,7 +114,29 @@ def _manifest(path):
         p = path.parent / rel
         if p.is_file() and p.suffix.lower() in EXTENSIONS:
             row = {**row, "manifest": str(path), "dataset_path": str(p)}
-            item = _read(p, row)
+            declared_dtype = row.get("dtype") or row.get("value_dtype")
+            declared_rows = row.get("row_count") or row.get("rows")
+            required = (declared_dtype is not None and isinstance(declared_rows, int) and declared_rows > 0
+                        and "columns" in row and "has_missing" in row)
+            layout = row.get("layout")
+            item = None
+            if required and p.suffix.lower() == ".npy" and layout not in {"tv", "structured_tv"}:
+                item = _make(p, str(declared_dtype), declared_rows, row.get("columns") if isinstance(row.get("columns"), int) else len(row["columns"]),
+                             row.get("file_size_bytes") or row.get("value_bytes", 0) or p.stat().st_size, layout or "v", None, None, row)
+            elif required and p.suffix.lower() == ".npy" and layout in {"tv", "structured_tv"}:
+                try:
+                    a = np.load(p, mmap_mode="r", allow_pickle=False, max_header_size=65536)
+                    if not a.dtype.names:
+                        item = _read(p, row)
+                    else:
+                        name = a.dtype.names[0]
+                        ts = tuple(float(x) for x in np.asarray(a[name])[:min(len(a), 10000)])
+                        item = _make(p, str(declared_dtype), declared_rows, row.get("columns") if isinstance(row.get("columns"), int) else len(row["columns"]),
+                                     row.get("file_size_bytes") or row.get("value_bytes", 0) or p.stat().st_size, layout, ts, row.get("time_unit") or "unix_ms", row)
+                except (OSError, ValueError, TypeError):
+                    item = _read(p, row)
+            else:
+                item = _read(p, row)
             if item: out.append(item)
     return out
 

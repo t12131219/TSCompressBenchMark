@@ -5,6 +5,7 @@ from pathlib import Path
 from analysis.instrumentation import select_physical_core_groups
 from analysis.pipeline import load_registry_index
 from .discover import BenchItem
+from tscb.runner.execute import DUAL_TIME_SELECTIONS
 
 ROOT = Path(__file__).resolve().parents[2]
 WAVE_LIMITS = {
@@ -58,7 +59,15 @@ def _hire_block(rows):
 def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=None, limits=None):
     limits = limits or load_limits(); rule = limits.get("rules", {}).get(str(selection), {})
     params = {}
-    mode = "only-v" if only_v or item.layout == "v" else item.layout
+    is_tv = (not only_v) and item.layout in {"tv", "structured_tv"}
+    mode = "tv" if is_tv else "only-v"
+    for key in (item.size_tier, item.layout):
+        if str(selection) in set(limits.get("quadratic_exclusion", {}).get(key, [])):
+            return False, f"excluded as quadratic on {key}", params
+    if is_tv:
+        allowed = set(limits.get("TV_CAPABLE_SELS") or DUAL_TIME_SELECTIONS) & set(DUAL_TIME_SELECTIONS)
+        if str(selection) not in allowed:
+            return False, "codec does not accept native time axis", params
     if rule.get("time_modes") and mode not in rule["time_modes"]: return False, "requires " + "/".join(rule["time_modes"]), params
     if rule.get("dtype") and item.dtype not in rule["dtype"]: return False, f"dtype {item.dtype} not in {rule['dtype']}", params
     if rule.get("ncols") and item.columns not in rule["ncols"]: return False, f"ncols {item.columns} not in {rule['ncols']}", params
@@ -67,7 +76,7 @@ def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=
     if rule.get("requires_model") and not model: return False, "requires --model", params
     if rule.get("strictly_increasing_timestamps") and not _strict(item): return False, "timestamps are not strictly increasing", params
     if rule.get("strictly_increasing_whole_second_timestamps") and not _strict(item, True): return False, "timestamps are not strictly increasing whole seconds", params
-    if rule.get("tv_strict_increasing") and item.layout == "tv" and not _strict(item): return False, "timestamps are not strictly increasing", params
+    if rule.get("tv_strict_increasing") and is_tv and not _strict(item): return False, "timestamps are not strictly increasing", params
     if str(selection) == "79":
         if item.dtype == "float32" and item.columns == 2: params["pair_layout"] = "morton"
         elif item.dtype not in {"float32", "int64"} or (item.dtype == "float32" and item.columns not in (1, 2)) or (item.dtype == "int64" and item.columns != 1):
@@ -76,7 +85,7 @@ def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=
         block = _hire_block(item.row_count)
         if block is None: return False, "no valid HIRE block_values", params
         params["block_values"] = block
-    if item.layout == "tv" and rule.get("timestamp_dtype") and item.metadata and item.metadata.get("time_dtype") not in (None, rule["timestamp_dtype"]):
+    if is_tv and rule.get("timestamp_dtype") and item.metadata and item.metadata.get("time_dtype") not in (None, rule["timestamp_dtype"]):
         return False, f"timestamp dtype must be {rule['timestamp_dtype']}", params
     return True, "compatible", params
 
@@ -88,7 +97,7 @@ def wave_category(item: BenchItem):
         return "09_tensor_3d"
     if item.layout == "scientific_field":
         return "10_scientific_field"
-    if item.layout == "missing" or item.has_missing or str(meta.get("view", "")).endswith("missing"):
+    if item.layout == "missing" or item.pool == "missing_suite" or item.has_missing or str(meta.get("view", "")).endswith("missing"):
         return "12_missing_2d" if item.columns > 1 else "11_missing_1d"
     if item.size_tier == "S4_ultralong":
         return "08_values_2d_s4_ultralong" if item.columns > 1 else "07_values_1d_s4_ultralong"
@@ -109,6 +118,7 @@ class BenchChunk:
     force_subprocess: bool = False
     wave: str = "01_values_1d_s0_s2"
     index: int = 0
+    rel_bounds: list[float] | None = None
 
 @dataclass
 class BenchPlan:
@@ -122,6 +132,7 @@ class BenchPlan:
     args: dict = field(default_factory=dict)
     rel_bounds: list[float] | None = None
     error_bounds: list[float] | None = None
+    require_native_build: bool = False
     @property
     def waves(self): return len({c.wave for c in self.chunks})
     @property
@@ -131,6 +142,9 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
                size_tiers=None, max_files=None, max_procs=None, allow_ht=False, model=None,
                execution_mode=None, repetitions=None, rel_bounds=None, error_bounds=None, args=None):
     limits = load_limits(limits_path); profiles = load_profiles(); cfg = profiles.get(profile, profiles.get("quick", {}))
+    effective_rel_bounds = rel_bounds if rel_bounds is not None else (None if error_bounds is not None else cfg.get("rel_bounds"))
+    execution_defaults = {key: cfg[key] for key in ("warmup", "cache_regime", "llc_bytes") if key in cfg}
+    high_risk = set(limits.get("high_risk_subprocess", []))
     selections = [str(x) for x in (selections or registry_selections())]
     ordered = list(items)
     if only_v: ordered = [x for x in ordered if x.layout not in {"structured_tv", "tv"}]
@@ -153,7 +167,11 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
             if item.time_unit: source["time"] = {"column": columns[0] if columns else "timestamp", "unit": item.time_unit}
             cfg_case = {"selection": sel, "input": {"source": source, "max_rows": None},
                         "delivery": {"time_mode": "tv" if item.layout in {"tv", "structured_tv"} else "only-v"},
-                        "params": override, "repetitions": repetitions or cfg.get("repetitions", 1), "execution": {"native_threads": 1}}
+                        "params": override, "repetitions": repetitions or cfg.get("repetitions", 1),
+                        "execution": {"native_threads": 1, **execution_defaults}}
+            for key in ("min_encode_ms", "min_decode_ms"):
+                if key in cfg and cfg[key] > 0:
+                    cfg_case[key] = cfg[key]
             labels = {"dataset_id": item.dataset_id or item.path.stem, "path": str(item.path), "dataset_path": str(item.dataset_path or item.path),
                       "manifest": str(item.manifest) if item.manifest else None, "columns": columns, "field_shape": list(item.field_shape) if item.field_shape else None,
                       "pool": item.pool, "size_tier": item.size_tier, "layout": item.layout, "dtype": item.dtype, "wave": wave}
@@ -169,15 +187,24 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
             unique = [item for item, _ in group]
             cases = [case for _, item_cases in group for case in item_cases]
             est = max(0.25, sum(i.row_count * max(i.columns, 1) * max(i.value_bytes, 1) for i in unique) / 1e9)
-            chunks.append(BenchChunk(unique, selections, cases, est, False, wave, len(chunks)))
+            wave_rel_bounds = None if error_bounds is not None else (rel_bounds if rel_bounds is not None else (
+                cfg.get("missing_rel_bounds", effective_rel_bounds) if wave in {"11_missing_1d", "12_missing_2d"} else
+                cfg.get("s4_ultralong_rel_bounds", effective_rel_bounds) if wave in {"07_values_1d_s4_ultralong", "08_values_2d_s4_ultralong"} else effective_rel_bounds))
+            chunks.append(BenchChunk(unique, selections, cases, est, any(i.size_tier in high_risk or i.layout in high_risk for i in unique), wave, len(chunks), wave_rel_bounds))
     return BenchPlan(ordered, chunks, skipped, profile, execution_mode or cfg.get("execution_mode", "hybrid"),
-                     min(max_workers, physical_core_count(allow_ht=allow_ht)), limits, args or {}, rel_bounds, error_bounds)
+                     min(max_workers, physical_core_count(allow_ht=allow_ht)), limits, args or {}, effective_rel_bounds, error_bounds, bool(cfg.get("require_native_build", False)))
 
 def format_dry_run(plan: BenchPlan) -> str:
     reasons = {}
     for row in plan.skipped: reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
-    lines = [f"files: {len(plan.items)}", f"waves: {plan.waves}", f"chunks: {len(plan.chunks)}", f"estimated cases: {plan.cases}",
+    lines = [f"profile: {plan.profile}", f"files: {len(plan.items)}", f"waves: {plan.waves}", f"chunks: {len(plan.chunks)}", f"estimated cases: {plan.cases}",
              f"execution mode: {plan.execution_mode}", f"physical core budget: {plan.physical_core_budget}", f"skipped: {len(plan.skipped)}"]
+    if plan.rel_bounds is not None: lines.append(f"rel_bounds: {plan.rel_bounds}")
+    timing = {}
+    for key in ("warmup", "min_encode_ms", "min_decode_ms"):
+        values = {case[0].get("execution", {}).get(key, case[0].get(key)) for chunk in plan.chunks for case in chunk.cases if case[0].get("execution", {}).get(key, case[0].get(key)) is not None}
+        if values: timing[key] = next(iter(values))
+    if timing: lines.append("timing: " + ", ".join(f"{key}={value}" for key, value in timing.items()))
     if reasons: lines.append("skip reasons: " + "; ".join(f"{k}={v}" for k, v in sorted(reasons.items())))
     by_wave = {}
     for chunk in plan.chunks:

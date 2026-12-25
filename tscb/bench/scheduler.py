@@ -76,7 +76,7 @@ def _read_saved_case(row_path):
 
 
 def _worker(spec_path):
-    from analysis.experiments.run_corpus import _relative_cases, _run_cases
+    from analysis.experiments.run_corpus import _ERROR_PARAMETERS, _parameters, _relative_cases, _run_cases
 
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     chunk_dir = Path(spec["output"])
@@ -85,6 +85,20 @@ def _worker(spec_path):
     cases = [(case[0], case[1]) for case in spec["cases"]]
     if spec.get("rel_bounds"):
         cases = list(_relative_cases(iter(cases), tuple(spec["rel_bounds"]), "range"))
+    elif spec.get("error_bounds"):
+        expanded = []
+        for config, labels in cases:
+            selection = str(config.get("selection"))
+            dtype = config.get("input", {}).get("source", {}).get("dtype", "")
+            bounded = selection in _ERROR_PARAMETERS or (selection == "31" and not str(dtype).startswith(("int", "uint")))
+            if not bounded:
+                expanded.append((config, labels))
+                continue
+            for bound in spec["error_bounds"]:
+                copy = dict(config)
+                copy["params"] = {**config.get("params", {}), **_parameters(selection, bound)}
+                expanded.append((copy, labels))
+        cases = expanded
     _run_cases(
         cases,
         chunk_dir,
@@ -189,7 +203,7 @@ def _write_worker_spec(path, chunk, output, resume, affinity, plan, build_dir, k
         "cleanup_binaries": True,
         "build_dir": str(build_dir) if build_dir else None,
         "cpu_affinity": list(affinity),
-        "rel_bounds": plan.rel_bounds,
+        "rel_bounds": chunk.rel_bounds if chunk.rel_bounds is not None else plan.rel_bounds,
         "error_bounds": plan.error_bounds,
         "wave": chunk.wave,
         "chunk_index": chunk.index,
@@ -446,6 +460,9 @@ def _manifest(plan, output, state, status, started, build_dir, keep_case_artifac
 
 def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0, build_dir=None, timeout=None, model=None, keep_case_artifacts="compact", keep_work=False, join_features: Path | None = None):
     output = Path(output)
+    effective_build = Path(build_dir) if build_dir else (ROOT / "build")
+    if plan.require_native_build and is_instrumented_build(effective_build):
+        raise ValueError("profile requires a non-instrumented native build")
     output.mkdir(parents=True, exist_ok=True)
     (output / "_work").mkdir(exist_ok=True)
     started = time.time()
