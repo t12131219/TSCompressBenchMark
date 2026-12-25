@@ -106,9 +106,10 @@ def _dtype(vals):
 def _manifest(path):
     try: doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError): return []
-    rows = doc.get("datasets", doc if isinstance(doc, list) else [])
+    rows = doc.get("datasets", []) if isinstance(doc, dict) else (doc if isinstance(doc, list) else [])
     out = []
     for row in rows:
+        if not isinstance(row, dict): continue
         rel = row.get("path") or row.get("npy_path") or row.get("csv_path")
         if not rel: continue
         p = path.parent / rel
@@ -145,7 +146,7 @@ def discover(inputs) -> list[BenchItem]:
     for raw in paths:
         p = raw.expanduser().resolve()
         candidates = []
-        if p.is_file() and p.name == "canonical_manifest.json": candidates = _manifest(p)
+        if p.is_file() and p.suffix.lower() == ".json": candidates = _manifest(p)
         elif p.is_file() and p.suffix.lower() in EXTENSIONS:
             item = _read(p); candidates = [item] if item else []
         elif p.is_dir():

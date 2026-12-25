@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
-import json, os
+import json, os, struct
 from pathlib import Path
 from analysis.instrumentation import select_physical_core_groups
 from analysis.pipeline import load_registry_index
@@ -56,9 +56,59 @@ def _hire_block(rows):
         if blocks and (2 * tail < block or (2 * tail == block and blocks % 2 == 0)): valid.append(block)
     return max(valid) if valid else None
 
-def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=None, limits=None):
+def _load_corad_models(model):
+    """Return the deterministic CORAD model bank keyed by column count."""
+    if isinstance(model, dict):
+        return model
+    if not model:
+        return {}
+    path = Path(model).expanduser()
+    candidates = []
+    if path.is_file():
+        candidates = [path]
+    elif path.is_dir():
+        candidates = sorted([p for p in path.glob("*.bin") if p.is_file()] +
+                           [p for p in path.glob("*/*.bin") if p.is_file()], key=lambda p: str(p))
+    bank = {}
+    for candidate in candidates:
+        try:
+            data = candidate.read_bytes()
+            if len(data) < 16:
+                continue
+            magic, rows, columns, tricklet, atoms, nonzero = struct.unpack("<4sIHHHH", data[:16])
+            if magic == b"CRD1" and columns >= 1:
+                bank.setdefault(columns, (candidate.resolve(), tricklet))
+        except (OSError, struct.error, ValueError):
+            continue
+    return bank
+
+def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=None, limits=None, _corad_models=None):
     limits = limits or load_limits(); rule = limits.get("rules", {}).get(str(selection), {})
     params = {}
+    if str(selection) == "80":
+        if not model:
+            return False, "requires --model", params
+        if item.dtype != "float64":
+            return False, "CORAD requires float64", params
+        if item.has_missing:
+            return False, "CORAD does not accept missing values", params
+        if not 1 <= item.columns <= 64:
+            return False, "CORAD requires 1 <= columns <= 64", params
+        if not 1 <= item.row_count <= 1_000_000:
+            return False, "CORAD requires 1 <= rows <= 1000000", params
+        if item.row_count * item.columns > 8_000_000:
+            return False, "CORAD requires rows * columns <= 8000000", params
+        bank = _corad_models if _corad_models is not None else _load_corad_models(model)
+        if not bank:
+            return False, "no valid CRD1 model found", params
+        match = bank.get(item.columns)
+        if match is None:
+            return False, f"no CORAD model for {item.columns} columns", params
+        model_path, tricklet = match
+        if item.row_count < tricklet:
+            return False, f"rows {item.row_count} < CORAD tricklet {tricklet}", params
+        params["model"] = str(model_path)
+        return True, "compatible", params
     is_tv = (not only_v) and item.layout in {"tv", "structured_tv"}
     mode = "tv" if is_tv else "only-v"
     for key in (item.size_tier, item.layout):
@@ -142,6 +192,7 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
                size_tiers=None, max_files=None, max_procs=None, allow_ht=False, model=None,
                execution_mode=None, repetitions=None, rel_bounds=None, error_bounds=None, args=None):
     limits = load_limits(limits_path); profiles = load_profiles(); cfg = profiles.get(profile, profiles.get("quick", {}))
+    corad_models = _load_corad_models(model) if model else None
     effective_rel_bounds = rel_bounds if rel_bounds is not None else (None if error_bounds is not None else cfg.get("rel_bounds"))
     execution_defaults = {key: cfg[key] for key in ("warmup", "cache_regime", "llc_bytes") if key in cfg}
     high_risk = set(limits.get("high_risk_subprocess", []))
@@ -155,7 +206,7 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
     for item in ordered:
         wave = wave_category(item); item_cases = []
         for sel in selections:
-            ok, reason, override = check_compatibility(item, sel, only_v=only_v, model=model, limits=limits)
+            ok, reason, override = check_compatibility(item, sel, only_v=only_v, model=model, limits=limits, _corad_models=corad_models)
             if not ok:
                 skipped.append({"path": str(item.path), "selection": sel, "reason": reason}); continue
             columns = list(item.columns_list or [f"value_{i + 1}" for i in range(item.columns)])

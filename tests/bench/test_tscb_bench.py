@@ -317,3 +317,29 @@ def test_lossless_profile_runs_dual_mode_codecs_losslessly(tmp_path):
         assert row["recovery_exact"] in {"True", "true", "1"}, row
         max_err = row.get("max_abs_error", "")
         assert max_err == "" or float(max_err) == 0.0, row
+
+
+def test_corad_model_loading_and_contract(tmp_path):
+    import struct
+    from tscb.bench.discover import BenchItem
+    from tscb.bench.planner import _load_corad_models, check_compatibility, build_plan
+    model = tmp_path / "model.bin"
+    model.write_bytes(struct.pack("<4sIHHHHdQ", b"CRD1", 0, 2, 8, 4, 2, .8, 0) + b"\0" * 32)
+    item = BenchItem(tmp_path / "x.npy", "float64", row_count=16, columns=2)
+    ok, reason, params = check_compatibility(item, "80", model=model)
+    assert ok and reason == "compatible" and params["model"] == str(model.resolve())
+    assert not check_compatibility(BenchItem(item.path, "float32", row_count=16, columns=2), "80", model=model)[0]
+    assert not check_compatibility(BenchItem(item.path, "float64", row_count=7, columns=2), "80", model=model)[0]
+    assert not check_compatibility(BenchItem(item.path, "float64", row_count=16, columns=2, has_missing=True), "80", model=model)[0]
+    assert not check_compatibility(BenchItem(item.path, "float64", row_count=16, columns=3), "80", model=model)[0]
+    bad = tmp_path / "bad.bin"; bad.write_bytes(b"not a model")
+    assert _load_corad_models(bad) == {}
+    bank = tmp_path / "bank"; (bank / "cols_1").mkdir(parents=True); (bank / "cols_4").mkdir()
+    (bank / "cols_1" / "model.bin").write_bytes(struct.pack("<4sIHHHH", b"CRD1", 0, 1, 4, 16, 2) + b"\0" * 32)
+    (bank / "cols_4" / "model.bin").write_bytes(struct.pack("<4sIHHHH", b"CRD1", 0, 4, 4, 16, 2) + b"\0" * 32)
+    one = BenchItem(tmp_path / "one.npy", "float64", row_count=16, columns=1)
+    four = BenchItem(tmp_path / "four.npy", "float64", row_count=16, columns=4)
+    plan = build_plan([one, four], selections=["80"], model=bank, max_procs=1)
+    models = {case[0]["input"]["source"]["path"]: case[0]["params"]["model"] for chunk in plan.chunks for case in chunk.cases}
+    assert models[str(one.path)] == str((bank / "cols_1" / "model.bin").resolve())
+    assert models[str(four.path)] == str((bank / "cols_4" / "model.bin").resolve())
