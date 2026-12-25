@@ -271,3 +271,49 @@ def test_strict_profile_rejects_instrumented_build(tmp_path):
         assert str(exc) == "profile requires a non-instrumented native build"
     else:
         raise AssertionError("instrumented build was accepted")
+
+
+def test_lossless_profile_runs_dual_mode_codecs_losslessly(tmp_path):
+    import csv
+    import gzip
+    from tscb.bench.scheduler import run_plan
+    from tscb.cli import main as cli_main
+
+    data = tmp_path / "data"
+    data.mkdir()
+    np.save(data / "f64.npy", np.linspace(1.0, 4.0, 16, dtype="float64"))
+    np.save(data / "f32_2c.npy", np.linspace(0.5, 8.25, 32, dtype="float32").reshape(16, 2))
+
+    assert cli_main([
+        "bench",
+        "--input", str(data),
+        "--profile", "lossless",
+        "--selections", "31", "79", "90",
+        "--only-v",
+        "--dry-run",
+        "--output", str(tmp_path / "dry"),
+    ]) == 0
+
+    items = discover([data])
+    plan = build_plan(items, profile="lossless", selections=["31", "79", "90"], only_v=True, max_procs=1)
+    assert plan.rel_bounds is None
+    assert plan.chunks
+    assert all(chunk.rel_bounds is None for chunk in plan.chunks)
+    assert all(case[0]["execution"]["warmup"] == 0 for chunk in plan.chunks for case in chunk.cases)
+
+    out = tmp_path / "out"
+    manifest = run_plan(plan, out, resume=False)
+    assert manifest["status"] == "passed"
+
+    rows = []
+    for path in sorted((out / "results").glob("*.csv.gz")):
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as handle:
+            rows.extend(csv.DictReader(handle))
+
+    assert rows
+    assert {row["selection"] for row in rows} == {"31", "79", "90"}
+    for row in rows:
+        assert row["status"] == "passed", row
+        assert row["recovery_exact"] in {"True", "true", "1"}, row
+        max_err = row.get("max_abs_error", "")
+        assert max_err == "" or float(max_err) == 0.0, row

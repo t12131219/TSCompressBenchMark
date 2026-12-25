@@ -33,6 +33,12 @@ from . import sprintz
 from . import mgardx, sz, sz2, sz3, zfp
 from . import series, mixsim, models, spline, word, corad, hire, tba, timed_models
 
+class _EncodeOnlyDone(Exception):
+    def __init__(self, wall_ns):
+        super().__init__(wall_ns)
+        self.wall_ns = wall_ns
+
+
 ELF_MODES = {"1": 0, "2": 1, "3": 2, "4": 3}
 CHIMP_MODES = {"5": 0, "6": 1}
 CAMEL_SELECTIONS = set(camel.CODECS)
@@ -1131,7 +1137,7 @@ def _measurement_limits(doc):
 
 
 def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), started=None,
-                  window_started=None, output=None):
+                  window_started=None, output=None, *, encode_only: bool = False):
     started = time.perf_counter_ns() if started is None else started
     window_started = started if window_started is None else window_started
     info = _inspect(doc, prepared, load_ns)
@@ -1260,6 +1266,8 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
     def begin_decode():
         nonlocal forward_finished, encode_after, decode_before
         forward_finished = time.perf_counter_ns()
+        if encode_only:
+            raise _EncodeOnlyDone(forward_finished - round_start)
         if observe is not None and chimp_mode is None and not lossy_serf_mode:
             blocks = math.ceil(prepared.shape[0] / block_values) if elf_mode is not None else 1
             observe(blocks)
@@ -1279,484 +1287,487 @@ def _run_prepared(project_root, doc, prepared, load_ns=0, input_stages=(), start
         return finished
 
     max_timed_repetitions = max(minimum_repetitions, 1000)
-    while (
-        warmups_left
-        or len(encode_wall) < minimum_repetitions
-        or ((total_encode < min_encode or total_decode < min_decode) and len(encode_wall) < max_timed_repetitions)
-    ):
-        measuring = warmups_left == 0
-        observe = observer if measuring and not encode_wall else None
-        forward_finished = encode_after = decode_before = decode_after = None
-        if scratch is not None:
-            _flush_cache(scratch)
-        if measuring:
-            encode_before = _process_memory(read_heap)
-        round_start = time.perf_counter_ns()
-        forward_adapters, reverse_adapters = [], []
-        if transport:
-            frame, lengths, enc_wall, enc_cpu, first = transport.encode(values, prepared.shape[0], block_values, stages=forward_adapters)
-            reverse_started = begin_decode()
-            restored, dec_wall, dec_cpu = transport.decode(frame, prepared.shape[0], block_values, lengths,
-                                                           stages=reverse_adapters)
-            reverse_finished = finish_decode()
-            first_outputs.append(first)
-        elif elf_mode is not None:
-            incremental = info["operation"] == "lifecycle"
-            frame, lengths, enc_wall, enc_cpu = elf_encode(project_root, elf_mode, dtype, values,
-                                                            prepared.shape[0], block_values, incremental=incremental,
-                                                            stages=forward_adapters)
-            reverse_started = begin_decode()
-            restored, dec_wall, dec_cpu = elf_decode(project_root, elf_mode, dtype, frame,
-                                                      prepared.shape[0], block_values, lengths, incremental=incremental,
-                                                      stages=reverse_adapters)
-            reverse_finished = finish_decode()
-        elif chimp_mode is not None:
-            if observe is None:
-                frame, chunk_sizes, enc_wall, enc_cpu = chimp_encode_column(
-                    project_root, chimp_mode, dtype, window, values, prepared.shape[0], block_values,
-                    incremental=chimp_incremental, stages=forward_adapters)
-            else:
-                frame, chunk_sizes, enc_wall, enc_cpu = _chimp_encode_observed(
-                    project_root, chimp_mode, dtype, window, values, prepared.shape[0], block_values,
-                    chimp_incremental, forward_adapters, observe)
-            reverse_started = begin_decode()
-            restored, dec_wall, dec_cpu = chimp_decode_column(
-                project_root, chimp_mode, dtype, window, frame, prepared.shape[0], chunk_sizes, block_values,
-                incremental=chimp_incremental, stages=reverse_adapters)
-            reverse_finished = finish_decode()
-        elif gorilla_values:
-            rows = prepared.shape[0]
-            frame, encoded = gorilla_codec.encode(values, rows, gorilla_forward_copies)
-            enc_wall, enc_cpu = encoded.wall_ns, encoded.cpu_ns
-            reverse_started = begin_decode()
-            restored, decoded = gorilla_codec.decode(frame, rows, gorilla_reverse_copies)
-            dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
-            reverse_finished = finish_decode()
-        elif fpzip_codec:
-            rows, columns = prepared.shape
-            encoded = fpzip_codec.encode(values, dtype, rows, columns, info["prec"], field_shape=info.get("field_shape"))
-            frame = encoded.data
-            forward_adapters.extend(encoded.options["adapter_stages"])
-            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
-            reverse_started = begin_decode()
-            decoded = fpzip_codec.decode(frame, dtype, rows, columns, field_shape=info.get("field_shape"))
-            reverse_finished = finish_decode()
-            restored = decoded.data
-            reverse_adapters.extend(decoded.options["adapter_stages"])
-            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
-        elif camel_codec:
-            encoded = camel_codec.encode(values, prepared.shape[0], block_values)
-            frame = encoded.data
-            native_payload_bytes = encoded.options["payload_bytes"]
-            forward_adapters.extend(encoded.options["adapter_stages"])
-            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
-            reverse_started = begin_decode()
-            decoded = camel_codec.decode(frame, prepared.shape[0])
-            reverse_finished = finish_decode()
-            restored = decoded.data
-            reverse_adapters.extend(decoded.options["adapter_stages"])
-            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
-        elif gorilla_mode:
-            rows = prepared.shape[0]
-            split = info.get("split_row", 0)
-            (frame, enc_wall, enc_cpu, layout_enc_ns, layout_enc_cpu_ns,
-             layout_enc_bytes, prefix_size) = gorilla_codec.encode(
-                 timestamps, values, rows, start_axis, split, copies=gorilla_forward_copies)
-            reverse_started = begin_decode()
-            (restored_axis, restored, restored_start_axis, dec_wall, dec_cpu, layout_dec_ns,
-             layout_dec_cpu_ns, layout_dec_bytes) = gorilla_codec.decode(
-                 frame, rows, start_axis is not None, copies=gorilla_reverse_copies)
-            reverse_finished = finish_decode()
-            if split and measuring:
-                axis = tuple(t for t, in struct.iter_unpack("<q", timestamps))
-                targets = info.get("seek_unix_ms")
-                if targets is None:
-                    targets = [axis[info["seek_row"]]]
-                cursor = 0
-                for target, (found, elapsed) in zip(targets, gorilla_codec.seek_many(frame, rows, targets), strict=True):
-                    first = bisect_left(axis, target, lo=cursor)
-                    cursor = min(first, rows - 1)
-                    expected = None
-                    if first < rows:
-                        pos = first * 8
-                        expected = timestamps[pos:pos+8] + values[pos:pos+8]
-                        if selection == "8":
-                            expected += start_axis[pos:pos+8] if start_axis is not None else bytes(8)
-                    if found != expected:
-                        raise RuntimeError("Gorilla seek result differs from the forward iterator position")
-                    seeks.append({"wall_ns": elapsed.wall_ns, "cpu_ns": elapsed.cpu_ns,
-                                  "prefix_bytes": prefix_size, "target_unix_ms": target,
-                                  "observed_row": first if found is not None else None,
-                                  "observed_unix_ms": axis[first] if found is not None else None})
-            layout_encode_wall.append(layout_enc_ns)
-            layout_encode_cpu.append(layout_enc_cpu_ns)
-            layout_encode_alloc.append(layout_enc_bytes)
-            layout_decode_wall.append(layout_dec_ns)
-            layout_decode_cpu.append(layout_dec_cpu_ns)
-            layout_decode_alloc.append(layout_dec_bytes)
-        elif alp_mode:
-            alp_encoded = alp_codec.encode_measured(values, int(dtype[5:]), alp.CODECS[selection][0], stages=forward_adapters)
-            frame = alp_encoded.data
-            reverse_started = begin_decode()
-            alp_decoded = alp_codec.decode_measured(frame, prepared.shape[0], info["backend"], stages=reverse_adapters)
-            reverse_finished = finish_decode()
-            restored = alp_decoded.data
-            alp_paths.append("+".join(alp_decoded.options["decode_paths"]))
-            enc_wall, enc_cpu = alp_encoded.timing.wall_ns, alp_encoded.timing.cpu_ns
-            dec_wall, dec_cpu = alp_decoded.timing.wall_ns, alp_decoded.timing.cpu_ns
-            chunk_sizes = None
-        elif lossy_serf_mode:
-            if observe is None:
-                frame, encoded = serf_codec.encode(values, dtype, prepared.shape[0], info)
-            else:
-                frame, encoded = _serf_encode_observed(serf_codec, values, dtype, prepared.shape[0], info, observe)
-            reverse_started = begin_decode()
-            restored, decoded = serf_codec.decode(frame, dtype, prepared.shape[0])
-            reverse_finished = finish_decode()
-            serf_rounds.append((encoded, decoded))
-            native_payload_bytes = encoded.payload_bytes
-            enc_wall, enc_cpu = encoded.native.wall_ns, encoded.native.cpu_ns
-            dec_wall, dec_cpu = decoded.native.wall_ns, decoded.native.cpu_ns
-            chunk_sizes = None
-        elif tsx_mode:
-            rows, cols = prepared.shape
-            online = tsx.OnlineTimings() if info["operation"] == "online" else None
-            if timestamps is None:
-                frame, encoded, forward = tsx_codec.encode_values(values, rows, cols)
-            else:
-                frame, encoded, forward = tsx_codec.encode(values, timestamps, rows, cols, info["block_timestamp"], online)
-                if online is not None:
-                    online_rounds.append({"append_ns": online.append_ns, "finish_ns": online.finish_ns,
-                                          "buffering_delay_rows": rows - 1})
-            reverse_started = begin_decode()
-            decode = tsx_codec.decode_values if timestamps is None else tsx_codec.decode
-            restored, restored_axis, decoded, reverse = decode(frame, rows, cols)
-            reverse_finished = finish_decode()
-            enc_wall, enc_cpu = encoded.wall_ns, encoded.cpu_ns
-            dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
-            native_payload_bytes = len(frame) - tsx.HEADER.size
-            for direction, conversions in (("forward", forward), ("reverse", reverse)):
-                for step in conversions:
-                    tsx_stages.setdefault((direction, step.name), []).append(step)
-            chunk_sizes = None
-        elif sprintz_mode:
-            rows, cols = prepared.shape
-            frame, enc_wall, enc_cpu, native_payload_bytes = sprintz_codec.encode(
-                values, dtype, rows, cols, selection, info["path"], info["message_bytes"],
-                stages=forward_adapters, preparations=sprintz_preparations)
-            reverse_started = begin_decode()
-            decoded = sprintz_codec.decode(frame, dtype, rows, cols, selection, info["path"])
-            reverse_finished = finish_decode()
-            sprintz_decoded_rounds.append(decoded._replace(data=b""))
-            restored = decoded.data
-            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
-        elif mgard_codec:
-            encoded = mgard_codec.encode(values, dtype, *prepared.shape, info)
-            frame = encoded.data
-            reverse_started = begin_decode()
-            threads = info['native_threads'] if info['backend'] == 'openmp' else 0
-            decoded = mgard_codec.decode(frame, dtype, *prepared.shape, threads=threads, field_shape=info.get("field_shape"))
-            reverse_finished = finish_decode()
-            restored = decoded.data
-            forward_adapters.extend(encoded.options['adapter_stages'])
-            reverse_adapters.extend(decoded.options['adapter_stages'])
-            enc_wall, dec_wall = encoded.timing.wall_ns, decoded.timing.wall_ns
-            enc_cpu = encoded.timing.cpu_ns if threads <= 1 else None
-            dec_cpu = decoded.timing.cpu_ns if threads <= 1 else None
-            native_payload_bytes = encoded.options['native_payload_bytes']
-            chunk_sizes = None
-        elif sz_codec:
-            encoded = sz_codec.encode(values, dtype, *prepared.shape, info)
-            frame = encoded.data
-            reverse_started = begin_decode()
-            decoded = sz_codec.decode(frame, dtype, *prepared.shape, field_shape=info.get("field_shape"))
-            reverse_finished = finish_decode()
-            restored = decoded.data
-            forward_adapters.extend(encoded.options["adapter_stages"])
-            reverse_adapters.extend(decoded.options["adapter_stages"])
-            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
-            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
-            native_payload_bytes = len(frame)
-            chunk_sizes = None
-        elif zfp_mode:
-            if zfp_array:
-                zfp_encoded = zfp_codec.encode(values, dtype, *prepared.shape, info)
+    try:
+        while (
+            warmups_left
+            or len(encode_wall) < minimum_repetitions
+            or ((total_encode < min_encode or total_decode < min_decode) and len(encode_wall) < max_timed_repetitions)
+        ):
+            measuring = warmups_left == 0
+            observe = observer if measuring and not encode_wall else None
+            forward_finished = encode_after = decode_before = decode_after = None
+            if scratch is not None:
+                _flush_cache(scratch)
+            if measuring:
+                encode_before = _process_memory(read_heap)
+            round_start = time.perf_counter_ns()
+            forward_adapters, reverse_adapters = [], []
+            if transport:
+                frame, lengths, enc_wall, enc_cpu, first = transport.encode(values, prepared.shape[0], block_values, stages=forward_adapters)
                 reverse_started = begin_decode()
-                zfp_decoded = zfp_codec.decode(zfp_encoded.data)
+                restored, dec_wall, dec_cpu = transport.decode(frame, prepared.shape[0], block_values, lengths,
+                                                               stages=reverse_adapters)
                 reverse_finished = finish_decode()
-            else:
-                zfp_encoded = zfp_codec.encode(values, dtype, *prepared.shape, info["mode"], info["parameter"],
-                                               info["native_threads"], info["chunk_size"], backend=info["backend"],
-                                               field_shape=info["field_shape"], field_strides=info["field_strides"],
-                                               field_span_bytes=info["field_span_bytes"], field_origin=info["field_origin"])
-                if zfp_encoded.options["field_prepare"] is not None:
-                    zfp_field_prepare.append(zfp_encoded.options["field_prepare"])
+                first_outputs.append(first)
+            elif elf_mode is not None:
+                incremental = info["operation"] == "lifecycle"
+                frame, lengths, enc_wall, enc_cpu = elf_encode(project_root, elf_mode, dtype, values,
+                                                                prepared.shape[0], block_values, incremental=incremental,
+                                                                stages=forward_adapters)
                 reverse_started = begin_decode()
-                zfp_decoded = zfp_codec.decode(zfp_encoded.data, backend=zfp_decode_backend)
+                restored, dec_wall, dec_cpu = elf_decode(project_root, elf_mode, dtype, frame,
+                                                          prepared.shape[0], block_values, lengths, incremental=incremental,
+                                                          stages=reverse_adapters)
                 reverse_finished = finish_decode()
-            frame = zfp_encoded.data
-            restored = zfp_decoded.data
-            if zfp_array:
-                array_samples.append({k: v for k, v in (zfp_encoded.options | zfp_decoded.options).items()
-                                      if k != "adapter_stages"})
-            forward_adapters.extend(zfp_encoded.options["adapter_stages"])
-            reverse_adapters.extend(zfp_decoded.options["adapter_stages"])
-            enc_wall, dec_wall = zfp_encoded.timing.wall_ns, zfp_decoded.timing.wall_ns
-            if info["backend"] != "cuda":
-                zfp_workers.append(zfp_encoded.options["workers"])
-            enc_cpu = zfp_encoded.timing.cpu_ns if info["native_threads"] == 1 else None
-            dec_cpu = zfp_decoded.timing.cpu_ns
-            native_payload_bytes = zfp_encoded.options["native_payload_bytes"]
-            chunk_sizes = None
-        elif fpc_mode:
-            rows = prepared.shape[0]
-            encoded = fpc_codec.encode(values, rows, info["level"])
-            reverse_started = begin_decode()
-            decoded = fpc_codec.decode(encoded.data, rows)
-            reverse_finished = finish_decode()
-            frame, restored = encoded.data, decoded.data
-            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
-            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
-            native_payload_bytes = len(frame) - fpc.HEADER.size
-            fpc_rounds.append((encoded.stages, decoded.stages))
-            chunk_sizes = None
-        elif series_codec:
-            if mixsim_mode:
-                series_encoded = series_codec.encode(values, prepared.shape[0], info, timestamps)
-                frame = series_encoded.data
+            elif chimp_mode is not None:
+                if observe is None:
+                    frame, chunk_sizes, enc_wall, enc_cpu = chimp_encode_column(
+                        project_root, chimp_mode, dtype, window, values, prepared.shape[0], block_values,
+                        incremental=chimp_incremental, stages=forward_adapters)
+                else:
+                    frame, chunk_sizes, enc_wall, enc_cpu = _chimp_encode_observed(
+                        project_root, chimp_mode, dtype, window, values, prepared.shape[0], block_values,
+                        chimp_incremental, forward_adapters, observe)
                 reverse_started = begin_decode()
-                series_decoded, restored_axis = series_codec.decode(frame, prepared.shape[0], info["regular_time_axis"])
+                restored, dec_wall, dec_cpu = chimp_decode_column(
+                    project_root, chimp_mode, dtype, window, frame, prepared.shape[0], chunk_sizes, block_values,
+                    incremental=chimp_incremental, stages=reverse_adapters)
                 reverse_finished = finish_decode()
-            elif timed_model:
+            elif gorilla_values:
                 rows = prepared.shape[0]
-                series_encoded = series_codec.encode(values, rows, dtype, timestamps, info)
-                frame = series_encoded.data
+                frame, encoded = gorilla_codec.encode(values, rows, gorilla_forward_copies)
+                enc_wall, enc_cpu = encoded.wall_ns, encoded.cpu_ns
                 reverse_started = begin_decode()
-                series_decoded, restored_axis = series_codec.decode(frame, rows, dtype)
+                restored, decoded = gorilla_codec.decode(frame, rows, gorilla_reverse_copies)
+                dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
                 reverse_finished = finish_decode()
-            else:
+            elif fpzip_codec:
+                rows, columns = prepared.shape
+                encoded = fpzip_codec.encode(values, dtype, rows, columns, info["prec"], field_shape=info.get("field_shape"))
+                frame = encoded.data
+                forward_adapters.extend(encoded.options["adapter_stages"])
+                enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+                reverse_started = begin_decode()
+                decoded = fpzip_codec.decode(frame, dtype, rows, columns, field_shape=info.get("field_shape"))
+                reverse_finished = finish_decode()
+                restored = decoded.data
+                reverse_adapters.extend(decoded.options["adapter_stages"])
+                dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+            elif camel_codec:
+                encoded = camel_codec.encode(values, prepared.shape[0], block_values)
+                frame = encoded.data
+                native_payload_bytes = encoded.options["payload_bytes"]
+                forward_adapters.extend(encoded.options["adapter_stages"])
+                enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+                reverse_started = begin_decode()
+                decoded = camel_codec.decode(frame, prepared.shape[0])
+                reverse_finished = finish_decode()
+                restored = decoded.data
+                reverse_adapters.extend(decoded.options["adapter_stages"])
+                dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+            elif gorilla_mode:
                 rows = prepared.shape[0]
-                series_encoded = None
-                if selection == "43":
-                    if series.abba.needs_fill(values):
-                        comparable_values, fill = series_codec.fill(values, rows, info["fill_value"])
-                        abba_fill_rounds.setdefault("qabba_fill", []).append(fill)
-                    start, = struct.unpack_from("<d", values)
-                    series_encoded = series_codec.encode(comparable_values, rows, info, start=start)
-                elif "fillm" in info:
-                    comparable_values, fill = series_codec.fill(values, rows, info["fillm"])
-                    abba_fill_rounds.setdefault("fabba_fillna", []).append(fill)
-                if series_encoded is None:
-                    series_encoded = series_codec.encode(comparable_values, rows, info)
-                frame = series_encoded.data
+                split = info.get("split_row", 0)
+                (frame, enc_wall, enc_cpu, layout_enc_ns, layout_enc_cpu_ns,
+                 layout_enc_bytes, prefix_size) = gorilla_codec.encode(
+                     timestamps, values, rows, start_axis, split, copies=gorilla_forward_copies)
                 reverse_started = begin_decode()
-                series_decoded = series_codec.decode(frame, info.get("codec_input_rows", prepared.shape[0]))
+                (restored_axis, restored, restored_start_axis, dec_wall, dec_cpu, layout_dec_ns,
+                 layout_dec_cpu_ns, layout_dec_bytes) = gorilla_codec.decode(
+                     frame, rows, start_axis is not None, copies=gorilla_reverse_copies)
                 reverse_finished = finish_decode()
-            restored = series_decoded.data
-            enc_wall, enc_cpu = series_encoded.timing.wall_ns, series_encoded.timing.cpu_ns
-            if (series_encoded.options or {}).get("encode_threads", 1) > 1:
-                enc_cpu = None
-            dec_wall, dec_cpu = series_decoded.timing.wall_ns, series_decoded.timing.cpu_ns
-            for direction, part in (("forward", series_encoded), ("reverse", series_decoded)):
-                for name, timing, source_bytes, result_bytes, capacity in (part.options or {}).get("adapter_stages", ()):
-                    adapter_samples.setdefault((name, direction), []).append((timing, source_bytes, result_bytes, capacity))
-            chunk_sizes = None
-        elif model_codec or word_codec or table_codec:
-            if table_codec:
-                native = table_codec.encode(values, *prepared.shape, info, timestamps)
-                frame = native.data
+                if split and measuring:
+                    axis = tuple(t for t, in struct.iter_unpack("<q", timestamps))
+                    targets = info.get("seek_unix_ms")
+                    if targets is None:
+                        targets = [axis[info["seek_row"]]]
+                    cursor = 0
+                    for target, (found, elapsed) in zip(targets, gorilla_codec.seek_many(frame, rows, targets), strict=True):
+                        first = bisect_left(axis, target, lo=cursor)
+                        cursor = min(first, rows - 1)
+                        expected = None
+                        if first < rows:
+                            pos = first * 8
+                            expected = timestamps[pos:pos+8] + values[pos:pos+8]
+                            if selection == "8":
+                                expected += start_axis[pos:pos+8] if start_axis is not None else bytes(8)
+                        if found != expected:
+                            raise RuntimeError("Gorilla seek result differs from the forward iterator position")
+                        seeks.append({"wall_ns": elapsed.wall_ns, "cpu_ns": elapsed.cpu_ns,
+                                      "prefix_bytes": prefix_size, "target_unix_ms": target,
+                                      "observed_row": first if found is not None else None,
+                                      "observed_unix_ms": axis[first] if found is not None else None})
+                layout_encode_wall.append(layout_enc_ns)
+                layout_encode_cpu.append(layout_enc_cpu_ns)
+                layout_encode_alloc.append(layout_enc_bytes)
+                layout_decode_wall.append(layout_dec_ns)
+                layout_decode_cpu.append(layout_dec_cpu_ns)
+                layout_decode_alloc.append(layout_dec_bytes)
+            elif alp_mode:
+                alp_encoded = alp_codec.encode_measured(values, int(dtype[5:]), alp.CODECS[selection][0], stages=forward_adapters)
+                frame = alp_encoded.data
                 reverse_started = begin_decode()
-                decode_shape = (native.options["coded_rows"], prepared.shape[1]) if selection == "80" else prepared.shape
-                reconstructed, restored_axis = table_codec.decode(frame, *decode_shape, info)
+                alp_decoded = alp_codec.decode_measured(frame, prepared.shape[0], info["backend"], stages=reverse_adapters)
                 reverse_finished = finish_decode()
-            else:
-                adapter = model_codec or word_codec
-                native = (model_codec.encode(values, prepared.shape[0], info, timestamps,
-                                             coordinates=prepared.coordinate_axis) if model_codec
-                          else adapter.encode(values, prepared.shape[0], info))
-                frame = native.data
+                restored = alp_decoded.data
+                alp_paths.append("+".join(alp_decoded.options["decode_paths"]))
+                enc_wall, enc_cpu = alp_encoded.timing.wall_ns, alp_encoded.timing.cpu_ns
+                dec_wall, dec_cpu = alp_decoded.timing.wall_ns, alp_decoded.timing.cpu_ns
+                chunk_sizes = None
+            elif lossy_serf_mode:
+                if observe is None:
+                    frame, encoded = serf_codec.encode(values, dtype, prepared.shape[0], info)
+                else:
+                    frame, encoded = _serf_encode_observed(serf_codec, values, dtype, prepared.shape[0], info, observe)
                 reverse_started = begin_decode()
-                reconstructed = adapter.decode(frame, prepared.shape[0], {**info, "native_format": info["format"]})
-                restored_axis = (reconstructed.options or {}).get("restored_axis")
-                restored_coordinates = (reconstructed.options or {}).get("restored_coordinates")
+                restored, decoded = serf_codec.decode(frame, dtype, prepared.shape[0])
                 reverse_finished = finish_decode()
-            restored = reconstructed.data
-            native_payload_bytes = (native.options or {}).get("native_payload_bytes", len(frame))
-            if selection == "85" and info["operation"] in ("stream", "collect"):
-                titchy_stream_samples.append({k: v for k, v in native.options.items() if k != "adapter_stages"})
-            if selection == "85" and info["queries"] and measuring:
-                titchy_queries.append(word_codec.query(frame, prepared.shape[0], info, values))
-            for direction, part in (("forward", native), ("reverse", reconstructed)):
-                for name, timing, source_bytes, result_bytes, capacity in (part.options or {}).get("adapter_stages", ()):
-                    adapter_samples.setdefault((name, direction), []).append((timing, source_bytes, result_bytes, capacity))
-            enc_wall, enc_cpu = native.timing.wall_ns, native.timing.cpu_ns
-            dec_wall, dec_cpu = reconstructed.timing.wall_ns, reconstructed.timing.cpu_ns
-        elif neats_mode:
-            encoded = neats_codec.encode(values, prepared.shape[0], info["bpc"])
-            frame = encoded.data
-            reverse_started = begin_decode()
-            decoded = neats_codec.decode(frame, prepared.shape[0], info["backend"], encoded.offset)
-            reverse_finished = finish_decode()
-            restored = decoded.data
-            enc_wall, enc_cpu = encoded.codec.wall_ns, encoded.codec.cpu_ns
-            dec_wall, dec_cpu = decoded.codec.wall_ns, decoded.codec.cpu_ns
-            forward_adapters.append(("neats_copy_encoded_frame", encoded.output_copy, len(frame), len(frame), len(frame)))
-            size = len(restored)
-            reverse_adapters.append((neats.MODEL_LOAD, decoded.model_load, len(frame), None, None))
-            neats_execution.append((decoded.backend, decoded.lanes, decoded.native_calls))
-            reverse_adapters.append(("neats_copy_output", decoded.output_copy, size, size, size))
-            if encoded.offset is not None:
-                forward_shift.append(encoded.shift)
-                inverse_shift.append(decoded.shift)
-            chunk_sizes = None
-        elif pcodec_mode:
-            encoded = pcodec_codec.encode(values, dtype, prepared.shape[0], info["route"],
-                                          page_rows=info.get("page_rows", pcodec.DEFAULT_PAGE_ROWS),
-                                          page_counts=info.get("page_counts"), uniform_type=info.get("uniform_type", False),
-                                          conv1_order=info.get("conv1_order"), delta_order=info.get("delta_order"),
-                                          mode=info["mode"], delta=info["delta"],
-                                          int_base=info.get("int_base", 0), float_base=info.get("float_base", 1.0),
-                                          quant_bits=info.get("quant_bits", 0), compression_level=info["compression_level"], enable_8_bit=info["enable_8_bit"])
-            frame = encoded.data
-            reverse_started = begin_decode()
-            decoded = pcodec_codec.decode(frame, dtype, prepared.shape[0], info["route"])
-            reverse_finished = finish_decode()
-            restored = decoded.data
-            enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
-            dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
-            native_payload_bytes = pcodec.native_payload_size(frame, info["route"])
-            for samples, result in zip(pcodec_stages, (encoded, decoded)):
-                samples.append(result.stages)
-            chunk_sizes = None
-        elif entropy_mode:
-            if entropy_table:
-                payload, enc, initialized = entropy_codec.apply_table(selection, dictionary, values, True, stages=entropy_forward)
-                frame, packing = measure(lambda: dictionary + payload)
-                size = len(frame)
-                dictionary_frames_pack.append((packing.wall_ns, packing.cpu_ns, size, size, size))
-                native_payload_bytes = entropy_forward[-1].payload
+                serf_rounds.append((encoded, decoded))
+                native_payload_bytes = encoded.payload_bytes
+                enc_wall, enc_cpu = encoded.native.wall_ns, encoded.native.cpu_ns
+                dec_wall, dec_cpu = decoded.native.wall_ns, decoded.native.cpu_ns
+                chunk_sizes = None
+            elif tsx_mode:
+                rows, cols = prepared.shape
+                online = tsx.OnlineTimings() if info["operation"] == "online" else None
+                if timestamps is None:
+                    frame, encoded, forward = tsx_codec.encode_values(values, rows, cols)
+                else:
+                    frame, encoded, forward = tsx_codec.encode(values, timestamps, rows, cols, info["block_timestamp"], online)
+                    if online is not None:
+                        online_rounds.append({"append_ns": online.append_ns, "finish_ns": online.finish_ns,
+                                              "buffering_delay_rows": rows - 1})
+                reverse_started = begin_decode()
+                decode = tsx_codec.decode_values if timestamps is None else tsx_codec.decode
+                restored, restored_axis, decoded, reverse = decode(frame, rows, cols)
+                reverse_finished = finish_decode()
+                enc_wall, enc_cpu = encoded.wall_ns, encoded.cpu_ns
+                dec_wall, dec_cpu = decoded.wall_ns, decoded.cpu_ns
+                native_payload_bytes = len(frame) - tsx.HEADER.size
+                for direction, conversions in (("forward", forward), ("reverse", reverse)):
+                    for step in conversions:
+                        tsx_stages.setdefault((direction, step.name), []).append(step)
+                chunk_sizes = None
+            elif sprintz_mode:
+                rows, cols = prepared.shape
+                frame, enc_wall, enc_cpu, native_payload_bytes = sprintz_codec.encode(
+                    values, dtype, rows, cols, selection, info["path"], info["message_bytes"],
+                    stages=forward_adapters, preparations=sprintz_preparations)
+                reverse_started = begin_decode()
+                decoded = sprintz_codec.decode(frame, dtype, rows, cols, selection, info["path"])
+                reverse_finished = finish_decode()
+                sprintz_decoded_rounds.append(decoded._replace(data=b""))
+                restored = decoded.data
+                dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+            elif mgard_codec:
+                encoded = mgard_codec.encode(values, dtype, *prepared.shape, info)
+                frame = encoded.data
+                reverse_started = begin_decode()
+                threads = info['native_threads'] if info['backend'] == 'openmp' else 0
+                decoded = mgard_codec.decode(frame, dtype, *prepared.shape, threads=threads, field_shape=info.get("field_shape"))
+                reverse_finished = finish_decode()
+                restored = decoded.data
+                forward_adapters.extend(encoded.options['adapter_stages'])
+                reverse_adapters.extend(decoded.options['adapter_stages'])
+                enc_wall, dec_wall = encoded.timing.wall_ns, decoded.timing.wall_ns
+                enc_cpu = encoded.timing.cpu_ns if threads <= 1 else None
+                dec_cpu = decoded.timing.cpu_ns if threads <= 1 else None
+                native_payload_bytes = encoded.options['native_payload_bytes']
+                chunk_sizes = None
+            elif sz_codec:
+                encoded = sz_codec.encode(values, dtype, *prepared.shape, info)
+                frame = encoded.data
+                reverse_started = begin_decode()
+                decoded = sz_codec.decode(frame, dtype, *prepared.shape, field_shape=info.get("field_shape"))
+                reverse_finished = finish_decode()
+                restored = decoded.data
+                forward_adapters.extend(encoded.options["adapter_stages"])
+                reverse_adapters.extend(decoded.options["adapter_stages"])
+                enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+                dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+                native_payload_bytes = len(frame)
+                chunk_sizes = None
+            elif zfp_mode:
+                if zfp_array:
+                    zfp_encoded = zfp_codec.encode(values, dtype, *prepared.shape, info)
+                    reverse_started = begin_decode()
+                    zfp_decoded = zfp_codec.decode(zfp_encoded.data)
+                    reverse_finished = finish_decode()
+                else:
+                    zfp_encoded = zfp_codec.encode(values, dtype, *prepared.shape, info["mode"], info["parameter"],
+                                                   info["native_threads"], info["chunk_size"], backend=info["backend"],
+                                                   field_shape=info["field_shape"], field_strides=info["field_strides"],
+                                                   field_span_bytes=info["field_span_bytes"], field_origin=info["field_origin"])
+                    if zfp_encoded.options["field_prepare"] is not None:
+                        zfp_field_prepare.append(zfp_encoded.options["field_prepare"])
+                    reverse_started = begin_decode()
+                    zfp_decoded = zfp_codec.decode(zfp_encoded.data, backend=zfp_decode_backend)
+                    reverse_finished = finish_decode()
+                frame = zfp_encoded.data
+                restored = zfp_decoded.data
+                if zfp_array:
+                    array_samples.append({k: v for k, v in (zfp_encoded.options | zfp_decoded.options).items()
+                                          if k != "adapter_stages"})
+                forward_adapters.extend(zfp_encoded.options["adapter_stages"])
+                reverse_adapters.extend(zfp_decoded.options["adapter_stages"])
+                enc_wall, dec_wall = zfp_encoded.timing.wall_ns, zfp_decoded.timing.wall_ns
+                if info["backend"] != "cuda":
+                    zfp_workers.append(zfp_encoded.options["workers"])
+                enc_cpu = zfp_encoded.timing.cpu_ns if info["native_threads"] == 1 else None
+                dec_cpu = zfp_decoded.timing.cpu_ns
+                native_payload_bytes = zfp_encoded.options["native_payload_bytes"]
+                chunk_sizes = None
+            elif fpc_mode:
+                rows = prepared.shape[0]
+                encoded = fpc_codec.encode(values, rows, info["level"])
+                reverse_started = begin_decode()
+                decoded = fpc_codec.decode(encoded.data, rows)
+                reverse_finished = finish_decode()
+                frame, restored = encoded.data, decoded.data
+                enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+                dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+                native_payload_bytes = len(frame) - fpc.HEADER.size
+                fpc_rounds.append((encoded.stages, decoded.stages))
+                chunk_sizes = None
+            elif series_codec:
+                if mixsim_mode:
+                    series_encoded = series_codec.encode(values, prepared.shape[0], info, timestamps)
+                    frame = series_encoded.data
+                    reverse_started = begin_decode()
+                    series_decoded, restored_axis = series_codec.decode(frame, prepared.shape[0], info["regular_time_axis"])
+                    reverse_finished = finish_decode()
+                elif timed_model:
+                    rows = prepared.shape[0]
+                    series_encoded = series_codec.encode(values, rows, dtype, timestamps, info)
+                    frame = series_encoded.data
+                    reverse_started = begin_decode()
+                    series_decoded, restored_axis = series_codec.decode(frame, rows, dtype)
+                    reverse_finished = finish_decode()
+                else:
+                    rows = prepared.shape[0]
+                    series_encoded = None
+                    if selection == "43":
+                        if series.abba.needs_fill(values):
+                            comparable_values, fill = series_codec.fill(values, rows, info["fill_value"])
+                            abba_fill_rounds.setdefault("qabba_fill", []).append(fill)
+                        start, = struct.unpack_from("<d", values)
+                        series_encoded = series_codec.encode(comparable_values, rows, info, start=start)
+                    elif "fillm" in info:
+                        comparable_values, fill = series_codec.fill(values, rows, info["fillm"])
+                        abba_fill_rounds.setdefault("fabba_fillna", []).append(fill)
+                    if series_encoded is None:
+                        series_encoded = series_codec.encode(comparable_values, rows, info)
+                    frame = series_encoded.data
+                    reverse_started = begin_decode()
+                    series_decoded = series_codec.decode(frame, info.get("codec_input_rows", prepared.shape[0]))
+                    reverse_finished = finish_decode()
+                restored = series_decoded.data
+                enc_wall, enc_cpu = series_encoded.timing.wall_ns, series_encoded.timing.cpu_ns
+                if (series_encoded.options or {}).get("encode_threads", 1) > 1:
+                    enc_cpu = None
+                dec_wall, dec_cpu = series_decoded.timing.wall_ns, series_decoded.timing.cpu_ns
+                for direction, part in (("forward", series_encoded), ("reverse", series_decoded)):
+                    for name, timing, source_bytes, result_bytes, capacity in (part.options or {}).get("adapter_stages", ()):
+                        adapter_samples.setdefault((name, direction), []).append((timing, source_bytes, result_bytes, capacity))
+                chunk_sizes = None
+            elif model_codec or word_codec or table_codec:
+                if table_codec:
+                    native = table_codec.encode(values, *prepared.shape, info, timestamps)
+                    frame = native.data
+                    reverse_started = begin_decode()
+                    decode_shape = (native.options["coded_rows"], prepared.shape[1]) if selection == "80" else prepared.shape
+                    reconstructed, restored_axis = table_codec.decode(frame, *decode_shape, info)
+                    reverse_finished = finish_decode()
+                else:
+                    adapter = model_codec or word_codec
+                    native = (model_codec.encode(values, prepared.shape[0], info, timestamps,
+                                                 coordinates=prepared.coordinate_axis) if model_codec
+                              else adapter.encode(values, prepared.shape[0], info))
+                    frame = native.data
+                    reverse_started = begin_decode()
+                    reconstructed = adapter.decode(frame, prepared.shape[0], {**info, "native_format": info["format"]})
+                    restored_axis = (reconstructed.options or {}).get("restored_axis")
+                    restored_coordinates = (reconstructed.options or {}).get("restored_coordinates")
+                    reverse_finished = finish_decode()
+                restored = reconstructed.data
+                native_payload_bytes = (native.options or {}).get("native_payload_bytes", len(frame))
+                if selection == "85" and info["operation"] in ("stream", "collect"):
+                    titchy_stream_samples.append({k: v for k, v in native.options.items() if k != "adapter_stages"})
+                if selection == "85" and info["queries"] and measuring:
+                    titchy_queries.append(word_codec.query(frame, prepared.shape[0], info, values))
+                for direction, part in (("forward", native), ("reverse", reconstructed)):
+                    for name, timing, source_bytes, result_bytes, capacity in (part.options or {}).get("adapter_stages", ()):
+                        adapter_samples.setdefault((name, direction), []).append((timing, source_bytes, result_bytes, capacity))
+                enc_wall, enc_cpu = native.timing.wall_ns, native.timing.cpu_ns
+                dec_wall, dec_cpu = reconstructed.timing.wall_ns, reconstructed.timing.cpu_ns
+            elif neats_mode:
+                encoded = neats_codec.encode(values, prepared.shape[0], info["bpc"])
+                frame = encoded.data
+                reverse_started = begin_decode()
+                decoded = neats_codec.decode(frame, prepared.shape[0], info["backend"], encoded.offset)
+                reverse_finished = finish_decode()
+                restored = decoded.data
+                enc_wall, enc_cpu = encoded.codec.wall_ns, encoded.codec.cpu_ns
+                dec_wall, dec_cpu = decoded.codec.wall_ns, decoded.codec.cpu_ns
+                forward_adapters.append(("neats_copy_encoded_frame", encoded.output_copy, len(frame), len(frame), len(frame)))
+                size = len(restored)
+                reverse_adapters.append((neats.MODEL_LOAD, decoded.model_load, len(frame), None, None))
+                neats_execution.append((decoded.backend, decoded.lanes, decoded.native_calls))
+                reverse_adapters.append(("neats_copy_output", decoded.output_copy, size, size, size))
+                if encoded.offset is not None:
+                    forward_shift.append(encoded.shift)
+                    inverse_shift.append(decoded.shift)
+                chunk_sizes = None
+            elif pcodec_mode:
+                encoded = pcodec_codec.encode(values, dtype, prepared.shape[0], info["route"],
+                                              page_rows=info.get("page_rows", pcodec.DEFAULT_PAGE_ROWS),
+                                              page_counts=info.get("page_counts"), uniform_type=info.get("uniform_type", False),
+                                              conv1_order=info.get("conv1_order"), delta_order=info.get("delta_order"),
+                                              mode=info["mode"], delta=info["delta"],
+                                              int_base=info.get("int_base", 0), float_base=info.get("float_base", 1.0),
+                                              quant_bits=info.get("quant_bits", 0), compression_level=info["compression_level"], enable_8_bit=info["enable_8_bit"])
+                frame = encoded.data
+                reverse_started = begin_decode()
+                decoded = pcodec_codec.decode(frame, dtype, prepared.shape[0], info["route"])
+                reverse_finished = finish_decode()
+                restored = decoded.data
+                enc_wall, enc_cpu = encoded.timing.wall_ns, encoded.timing.cpu_ns
+                dec_wall, dec_cpu = decoded.timing.wall_ns, decoded.timing.cpu_ns
+                native_payload_bytes = pcodec.native_payload_size(frame, info["route"])
+                for samples, result in zip(pcodec_stages, (encoded, decoded)):
+                    samples.append(result.stages)
+                chunk_sizes = None
+            elif entropy_mode:
+                if entropy_table:
+                    payload, enc, initialized = entropy_codec.apply_table(selection, dictionary, values, True, stages=entropy_forward)
+                    frame, packing = measure(lambda: dictionary + payload)
+                    size = len(frame)
+                    dictionary_frames_pack.append((packing.wall_ns, packing.cpu_ns, size, size, size))
+                    native_payload_bytes = entropy_forward[-1].payload
+                    dictionary_prepare.append(initialized)
+                    reverse_started = begin_decode()
+                    (model, native_blocks), unpacking = measure(lambda: (frame[:len(dictionary)], frame[len(dictionary):]))
+                    dictionary_frames_unpack.append((unpacking.wall_ns, unpacking.cpu_ns, size, size, size))
+                    restored, dec, initialized = entropy_codec.apply_table(
+                        selection, model, native_blocks, False, stages=entropy_reverse)
+                    reverse_finished = finish_decode()
+                    dictionary_restore.append(initialized)
+                else:
+                    frame, enc = entropy_codec.timed_encode(selection, values, info, stages=entropy_forward)
+                    native_payload_bytes = entropy_forward[-1][0].payload_bytes
+                    reverse_started = begin_decode()
+                    restored, dec = entropy_codec.timed_decode(selection, frame, stages=entropy_reverse)
+                    reverse_finished = finish_decode()
+                enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
+                dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
+                chunk_sizes = None
+            elif extended_bytes:
+                forward, reverse = [], []
+                payload, chunk_sizes, enc, initialized, workers = byte_codec.apply(
+                    values, info, dictionary, True, stages=forward)
+                if dictionary:
+                    frame, packing = measure(lambda: dictionary + payload)
+                    reverse_started = begin_decode()
+                    (embedded_dictionary, embedded_payload), unpacking = measure(
+                        lambda: (frame[:len(dictionary)], frame[len(dictionary):]))
+                    size = len(frame)
+                    dictionary_frames_pack.append((packing.wall_ns, packing.cpu_ns, size, size, size))
+                    dictionary_frames_unpack.append((unpacking.wall_ns, unpacking.cpu_ns, size, size, size))
+                else:
+                    frame, embedded_payload, embedded_dictionary = payload, payload, b""
+                    reverse_started = begin_decode()
+                native_payload_bytes = len(payload)
                 dictionary_prepare.append(initialized)
-                reverse_started = begin_decode()
-                (model, native_blocks), unpacking = measure(lambda: (frame[:len(dictionary)], frame[len(dictionary):]))
-                dictionary_frames_unpack.append((unpacking.wall_ns, unpacking.cpu_ns, size, size, size))
-                restored, dec, initialized = entropy_codec.apply_table(
-                    selection, model, native_blocks, False, stages=entropy_reverse)
+                restored, _, dec, initialized, decode_workers = byte_codec.apply(
+                    embedded_payload, info, embedded_dictionary, False, chunk_sizes, len(values), stages=reverse)
+                byte_blocks_forward.append(forward)
+                byte_blocks_reverse.append(reverse)
                 reverse_finished = finish_decode()
                 dictionary_restore.append(initialized)
-            else:
-                frame, enc = entropy_codec.timed_encode(selection, values, info, stages=entropy_forward)
-                native_payload_bytes = entropy_forward[-1][0].payload_bytes
+                byte_workers.append({"encode": workers, "decode": decode_workers})
+                enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
+                dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
+            elif continuation:
+                frame, enc, steps, native_payload_bytes = byte_codec.encode(values, info)
+                continuation_forward.append(steps)
                 reverse_started = begin_decode()
-                restored, dec = entropy_codec.timed_decode(selection, frame, stages=entropy_reverse)
+                restored, dec, steps, _ = byte_codec.decode(frame, len(values))
                 reverse_finished = finish_decode()
-            enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
-            dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
-            chunk_sizes = None
-        elif extended_bytes:
-            forward, reverse = [], []
-            payload, chunk_sizes, enc, initialized, workers = byte_codec.apply(
-                values, info, dictionary, True, stages=forward)
-            if dictionary:
-                frame, packing = measure(lambda: dictionary + payload)
-                reverse_started = begin_decode()
-                (embedded_dictionary, embedded_payload), unpacking = measure(
-                    lambda: (frame[:len(dictionary)], frame[len(dictionary):]))
-                size = len(frame)
-                dictionary_frames_pack.append((packing.wall_ns, packing.cpu_ns, size, size, size))
-                dictionary_frames_unpack.append((unpacking.wall_ns, unpacking.cpu_ns, size, size, size))
+                continuation_reverse.append(steps)
+                enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
+                dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
             else:
-                frame, embedded_payload, embedded_dictionary = payload, payload, b""
+                forward, reverse = [], []
+                frame, chunk_sizes, enc = byte_codec.encode(values, stages=forward)
                 reverse_started = begin_decode()
-            native_payload_bytes = len(payload)
-            dictionary_prepare.append(initialized)
-            restored, _, dec, initialized, decode_workers = byte_codec.apply(
-                embedded_payload, info, embedded_dictionary, False, chunk_sizes, len(values), stages=reverse)
-            byte_blocks_forward.append(forward)
-            byte_blocks_reverse.append(reverse)
-            reverse_finished = finish_decode()
-            dictionary_restore.append(initialized)
-            byte_workers.append({"encode": workers, "decode": decode_workers})
-            enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
-            dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
-        elif continuation:
-            frame, enc, steps, native_payload_bytes = byte_codec.encode(values, info)
-            continuation_forward.append(steps)
-            reverse_started = begin_decode()
-            restored, dec, steps, _ = byte_codec.decode(frame, len(values))
-            reverse_finished = finish_decode()
-            continuation_reverse.append(steps)
-            enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
-            dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
-        else:
-            forward, reverse = [], []
-            frame, chunk_sizes, enc = byte_codec.encode(values, stages=forward)
-            reverse_started = begin_decode()
-            restored, dec = byte_codec.decode(frame, chunk_sizes, len(values), stages=reverse)
-            byte_blocks_forward.append(forward)
-            byte_blocks_reverse.append(reverse)
-            reverse_finished = finish_decode()
-            enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
-            dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
-        if first_frame_ns is None:
-            first_frame_ns = forward_finished - window_started
-        if not measuring:
-            if warmups_left == timing_options["warmup"]:
-                cold_start = (enc_wall, dec_wall)
-            warmups_left -= 1
-            for samples in (first_outputs, gorilla_forward_copies, gorilla_reverse_copies,
-                            layout_encode_wall, layout_encode_cpu, layout_encode_alloc,
-                            layout_decode_wall, layout_decode_cpu, layout_decode_alloc, alp_paths,
-                            serf_rounds, sprintz_preparations, sprintz_decoded_rounds, zfp_field_prepare, zfp_workers,
-                            array_samples, fpc_rounds, titchy_stream_samples, neats_execution,
-                            forward_shift, inverse_shift, *pcodec_stages, entropy_forward, entropy_reverse,
-                            online_rounds, dictionary_prepare, dictionary_restore, byte_blocks_forward,
-                            byte_blocks_reverse, dictionary_frames_pack, dictionary_frames_unpack,
-                            byte_workers, continuation_forward, continuation_reverse,
-                            tsx_stages, abba_fill_rounds, adapter_samples):
-                samples.clear()
-            continue
-        memory_samples.append(((encode_before, encode_after), (decode_before, decode_after)))
-        forward_wall.append(forward_finished - round_start)
-        for direction, conversions in (("forward", forward_adapters), ("reverse", reverse_adapters)):
-            for name, timing, source, produced, capacity in conversions:
-                adapter_samples.setdefault((name, direction), []).append((timing, source, produced, capacity))
-        reverse_wall.append(reverse_finished - reverse_started)
-        total_encode += enc_wall
-        total_decode += dec_wall
-        encode_wall.append(enc_wall)
-        encode_cpu.append(enc_cpu)
-        decode_wall.append(dec_wall)
-        decode_cpu.append(dec_cpu)
-        round_wall.append(forward_wall[-1] + reverse_wall[-1])
-        for index, layer in enumerate(hire_layers):
-            layer_result = (reconstructed if index == 0 else
-                            table_codec.decode(frame, *prepared.shape, info, request=layer["request"])[0])
-            normalizing, copying = layer_result.options["adapter_stages"]
-            _, timing, before, after, allocation = normalizing
-            _, copy_time, copy_in, copy_out, copy_allocation = copying
-            layer["samples"].append({"wall_ns": layer_result.timing.wall_ns,
-                                     "cpu_ns": layer_result.timing.cpu_ns,
-                                     "execution": layer_result.options["execution"],
-                                     "inverse_normalization": {"wall_ns": timing.wall_ns, "cpu_ns": timing.cpu_ns,
-                                                               "input_bytes": before, "output_bytes": after,
-                                                               "allocated_bytes": allocation, "temporary_peak_bytes": allocation,
-                                                               "in_place": selection == "81"},
-                                     "output_copy": {"wall_ns": copy_time.wall_ns, "cpu_ns": copy_time.cpu_ns,
-                                                     "input_bytes": copy_in, "output_bytes": copy_out,
-                                                     "copied_bytes": copy_out, "allocated_bytes": copy_allocation,
-                                                     "temporary_peak_bytes": copy_allocation, "in_place": False},
-                                     "quality": series.quality(values, layer_result.data)})
-        if neats_mode and info["queries"]:
-            query = neats_codec.query(frame, prepared.shape[0], info["backend"], encoded.offset,
-                                      info["queries"], restored)
-            for key in ("point_access", "range_access"):
-                if key in query:
-                    access = query[key]
-                    access.update(actual_decompressed_bytes=access["output_copy"]["output_bytes"],
-                                  target_query_bytes=access["rows"] * WIDTH[dtype])
-            query_rounds.append(query)
-        if sprintz_mode and info["native_query"]:
-            query_rounds.append(sprintz_codec.query(frame, dtype, rows, cols, selection, info["path"]))
+                restored, dec = byte_codec.decode(frame, chunk_sizes, len(values), stages=reverse)
+                byte_blocks_forward.append(forward)
+                byte_blocks_reverse.append(reverse)
+                reverse_finished = finish_decode()
+                enc_wall, enc_cpu = enc.wall_ns, enc.cpu_ns
+                dec_wall, dec_cpu = dec.wall_ns, dec.cpu_ns
+            if first_frame_ns is None:
+                first_frame_ns = forward_finished - window_started
+            if not measuring:
+                if warmups_left == timing_options["warmup"]:
+                    cold_start = (enc_wall, dec_wall)
+                warmups_left -= 1
+                for samples in (first_outputs, gorilla_forward_copies, gorilla_reverse_copies,
+                                layout_encode_wall, layout_encode_cpu, layout_encode_alloc,
+                                layout_decode_wall, layout_decode_cpu, layout_decode_alloc, alp_paths,
+                                serf_rounds, sprintz_preparations, sprintz_decoded_rounds, zfp_field_prepare, zfp_workers,
+                                array_samples, fpc_rounds, titchy_stream_samples, neats_execution,
+                                forward_shift, inverse_shift, *pcodec_stages, entropy_forward, entropy_reverse,
+                                online_rounds, dictionary_prepare, dictionary_restore, byte_blocks_forward,
+                                byte_blocks_reverse, dictionary_frames_pack, dictionary_frames_unpack,
+                                byte_workers, continuation_forward, continuation_reverse,
+                                tsx_stages, abba_fill_rounds, adapter_samples):
+                    samples.clear()
+                continue
+            memory_samples.append(((encode_before, encode_after), (decode_before, decode_after)))
+            forward_wall.append(forward_finished - round_start)
+            for direction, conversions in (("forward", forward_adapters), ("reverse", reverse_adapters)):
+                for name, timing, source, produced, capacity in conversions:
+                    adapter_samples.setdefault((name, direction), []).append((timing, source, produced, capacity))
+            reverse_wall.append(reverse_finished - reverse_started)
+            total_encode += enc_wall
+            total_decode += dec_wall
+            encode_wall.append(enc_wall)
+            encode_cpu.append(enc_cpu)
+            decode_wall.append(dec_wall)
+            decode_cpu.append(dec_cpu)
+            round_wall.append(forward_wall[-1] + reverse_wall[-1])
+            for index, layer in enumerate(hire_layers):
+                layer_result = (reconstructed if index == 0 else
+                                table_codec.decode(frame, *prepared.shape, info, request=layer["request"])[0])
+                normalizing, copying = layer_result.options["adapter_stages"]
+                _, timing, before, after, allocation = normalizing
+                _, copy_time, copy_in, copy_out, copy_allocation = copying
+                layer["samples"].append({"wall_ns": layer_result.timing.wall_ns,
+                                         "cpu_ns": layer_result.timing.cpu_ns,
+                                         "execution": layer_result.options["execution"],
+                                         "inverse_normalization": {"wall_ns": timing.wall_ns, "cpu_ns": timing.cpu_ns,
+                                                                   "input_bytes": before, "output_bytes": after,
+                                                                   "allocated_bytes": allocation, "temporary_peak_bytes": allocation,
+                                                                   "in_place": selection == "81"},
+                                         "output_copy": {"wall_ns": copy_time.wall_ns, "cpu_ns": copy_time.cpu_ns,
+                                                         "input_bytes": copy_in, "output_bytes": copy_out,
+                                                         "copied_bytes": copy_out, "allocated_bytes": copy_allocation,
+                                                         "temporary_peak_bytes": copy_allocation, "in_place": False},
+                                         "quality": series.quality(values, layer_result.data)})
+            if neats_mode and info["queries"]:
+                query = neats_codec.query(frame, prepared.shape[0], info["backend"], encoded.offset,
+                                          info["queries"], restored)
+                for key in ("point_access", "range_access"):
+                    if key in query:
+                        access = query[key]
+                        access.update(actual_decompressed_bytes=access["output_copy"]["output_bytes"],
+                                      target_query_bytes=access["rows"] * WIDTH[dtype])
+                query_rounds.append(query)
+            if sprintz_mode and info["native_query"]:
+                query_rounds.append(sprintz_codec.query(frame, dtype, rows, cols, selection, info["path"]))
+    except _EncodeOnlyDone as done:
+        return {"status": "passed", "encode_wall_ns": done.wall_ns}
     max_abs_error = None
     if tsx_mode or selection == "88":
         if restored != values or restored_axis != timestamps:

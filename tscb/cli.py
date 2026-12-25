@@ -61,7 +61,7 @@ def main(argv=None):
             p.add_argument("--output", required=name != "suite", type=Path)
     bench = sub.add_parser("bench", help="run an adaptive declarative benchmark")
     bench.add_argument("--input", required=True, nargs="+", type=Path)
-    bench.add_argument("--profile", choices=("quick", "cr-full", "strict-timing", "patched-compare"), default="quick")
+    bench.add_argument("--profile", choices=("quick", "cr-full", "strict-timing", "patched-compare", "lossless"), default="quick")
     bench.add_argument("--output", required=True, type=Path)
     bench.add_argument("--limits", type=Path)
     bench.add_argument("--selections", nargs="+")
