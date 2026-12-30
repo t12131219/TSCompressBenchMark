@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 import math
 import random
 from pathlib import Path
 
 ROOTS = ("datasets_final", "datasets_final_scientific", "datasets_final_with_timestamp")
 NON_TV = {"tv", "structured_tv", "scientific_field", "3d_temporal_tensor"}
+LOGGER = logging.getLogger(__name__)
 
 def _float(value):
     try:
@@ -155,26 +157,45 @@ def build_anchors(data_root, features_dir=None, output_dir=None, target_count=14
     manifest = {"schema": "tscb-anchors-v1", "seed": seed, "datasets": selected}
     (output_dir / "anchors_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     anchor_paths = {r["path"] for r in selected}
-    rd_pool = [r for r in pool if r.get("layout") not in NON_TV and int(r.get("file_size_bytes", 0)) <= 32*1024*1024]
+    rd_pool = [r for r in selected if r.get("layout") not in NON_TV and r["file_size_bytes"] <= 32 * 1024 * 1024]
+    rd_limit = min(rd_count, max(0, len(anchor_paths) - 1), len(rd_pool))
+    rd_rng = random.Random(seed)
+    rd = []
+    for subdomain in sorted({r["subdomain"] for r in rd_pool if r.get("subdomain")}):
+        _add([r for r in rd_pool if r.get("subdomain") == subdomain], rd, rd_rng,
+             min(rd_limit, len(rd) + 1))
+    rd_seen = {r["path"] for r in rd}
     rd_groups = {}
     for row in rd_pool:
-        rd_groups.setdefault((row.get("domain"), row.get("dtype"), row.get("layout")), []).append(row)
-    rd_rng = random.Random(seed)
-    rd, rd_seen = [], set()
-    for key in list(rd_groups):
-        bucket = _choose(rd_groups[key], set(), rd_rng)
-        bucket.sort(key=lambda r: (0 if r["path"] in anchor_paths else 1, 0 if r.get("open_reproducible_core") else 1, str(r.get("dataset_id", ""))))
-        rd_groups[key] = bucket
-    while len(rd) < min(rd_count, len(rd_pool)):
-        progressed = False
-        for key in sorted(rd_groups, key=str):
-            while rd_groups[key] and rd_groups[key][0]["path"] in rd_seen:
-                rd_groups[key].pop(0)
-            if rd_groups[key]:
-                pick = rd_groups[key].pop(0)
-                rd.append(pick); rd_seen.add(pick["path"]); progressed = True
-                if len(rd) >= rd_count: break
-        if not progressed: break
+        if row["path"] not in rd_seen:
+            rd_groups.setdefault((row.get("domain"), row.get("dtype"), row.get("layout")), []).append(row)
+    buckets = [iter(_choose(rd_groups[key], set(), rd_rng)) for key in sorted(rd_groups, key=str)]
+    while len(rd) < rd_limit and buckets:
+        remaining = []
+        for bucket in buckets:
+            pick = next(bucket, None)
+            if pick is not None:
+                rd.append(pick)
+                remaining.append(bucket)
+                if len(rd) == rd_limit:
+                    break
+        buckets = remaining
+
+    def subdomains(items):
+        return {r["subdomain"] for r in items if r.get("subdomain")}
+
+    missing_subdomains = []
+    eligible, anchored, rd_eligible = map(subdomains, (pool, selected, rd_pool))
+    for subdomain in sorted(subdomains(rows) - subdomains(rd)):
+        if subdomain not in eligible:
+            reason = "no_eligible_anchor_input"
+        elif subdomain not in anchored:
+            reason = "not_selected_in_anchors_manifest"
+        elif subdomain not in rd_eligible:
+            reason = "no_non_tv_anchor_at_most_32_mib"
+        else:
+            reason = "rd_selection_limit"
+        missing_subdomains.append({"subdomain": subdomain, "reason": reason})
     (output_dir / "anchors_subset_rd.json").write_text(json.dumps({"schema":"tscb-anchors-rd-v1","seed":seed,"datasets":rd}, indent=2, sort_keys=True)+"\n", encoding="utf-8")
     def chosen_or_supp(pred, minimum=6):
         current = [r for r in selected if pred(r)]
@@ -188,26 +209,63 @@ def build_anchors(data_root, features_dir=None, output_dir=None, target_count=14
         "anchors_simd.txt": chosen_or_supp(lambda r: r.get("layout") not in NON_TV and .5*1024*1024 <= int(r.get("file_size_bytes",0)) <= 16*1024*1024 and r.get("dtype") in {"float64","float32","int64"}),
         "anchors_block.txt": chosen_or_supp(lambda r: r.get("layout") not in NON_TV and int(r.get("row_count",0)) >= 262144),
     }
-    for name, values in lists.items(): _write_lines(output_dir / name, values)
-    anchor_groups = {r.get("split_group") for r in selected}
-    config_dir = output_dir / "corad_train_configs"; config_dir.mkdir(exist_ok=True)
+    phase4_counts = {name: len(_write_lines(output_dir / name, items)) for name, items in lists.items()}
+    evaluation_paths = anchor_paths | {r["path"] for r in rd}
+    evaluation_paths.update(r["path"] for items in lists.values() for r in items)
+    anchor_groups = {r.get("split_group") for r in rows if r["path"] in evaluation_paths}
+    config_dir = output_dir / "corad_train_configs"
+    config_dir.mkdir(exist_ok=True)
     train_manifest = []
     for k in corad_cols:
-        candidates = [r for r in pool if r.get("layout") not in NON_TV and r.get("dtype") == "float64" and not r.get("has_missing") and int(r.get("columns_count",0)) == int(k) and 400 <= int(r.get("row_count",0)) <= 1_000_000 and int(r.get("row_count",0))*int(k) <= 8_000_000]
-        candidates.sort(key=lambda r: (r.get("split_group") in anchor_groups, not r.get("open_reproducible_core", False), not (2000 <= int(r.get("row_count",0)) <= 65536), str(r.get("dataset_id"))))
-        candidates = [r for r in candidates if r["path"] not in anchor_paths] or candidates
-        if not candidates: continue
-        row = candidates[0]; rows_n = int(row["row_count"]); max_rows = min(rows_n, 16384); tricklet = min(40, max(4, max_rows//8), max_rows); atoms = min(128, max(16, max_rows//tricklet)); nonzero = min(4, tricklet, atoms)
-        fmt = Path(row["path"]).suffix.lower().lstrip(".")
-        cfg = {"selection":80,"input":{"source":{"path":row["path"],"format":fmt,"dtype":"float64","columns":row.get("columns") or [f"value_{i+1}" for i in range(k)]},"max_rows":max_rows},"params":{"nonzero":nonzero},"training":{"tricklet":tricklet,"atoms":atoms,"solver":1,"max_iter":10,"seed":seed}}
-        cfg_path = config_dir / f"corad_train_k{k}.json"; cfg_path.write_text(json.dumps(cfg, indent=2, sort_keys=True)+"\n", encoding="utf-8")
-        train_manifest.append({"columns":k,"config_path":str(cfg_path.resolve()),"dataset_id":row.get("dataset_id"),"path":row["path"],"split_group":row.get("split_group"),"split_group_disjoint":row.get("split_group") not in anchor_groups,"row_count":rows_n,"tricklet":tricklet,"atoms":atoms,"recommended_output":f"corad_models/cols_{k}"})
+        candidates = [r for r in pool
+                      if r["path"] not in evaluation_paths and r.get("split_group")
+                      and r["split_group"] not in anchor_groups and r.get("layout") not in NON_TV
+                      and r.get("dtype") == "float64" and not r.get("has_missing")
+                      and r["columns_count"] == k and 400 <= r["row_count"] <= 1_000_000
+                      and r["row_count"] * k <= 8_000_000]
+        cfg_path = config_dir / f"corad_train_k{k}.json"
+        if not candidates:
+            LOGGER.warning("Skipping CORAD training for %d columns: no eligible dataset outside evaluation split groups", k)
+            cfg_path.unlink(missing_ok=True)
+            continue
+        row = min(candidates, key=lambda r: (not r["open_reproducible_core"],
+                  not (2000 <= r["row_count"] <= 65536), str(r.get("dataset_id"))))
+        rows_n = row["row_count"]
+        max_rows = min(rows_n, 16384)
+        tricklet = min(40, max(4, max_rows // 8), max_rows)
+        atoms = min(128, max(16, max_rows // tricklet))
+        cfg = {"selection": 80, "input": {"source": {"path": row["path"],
+               "format": Path(row["path"]).suffix.lower().lstrip("."), "dtype": "float64",
+               "columns": row["columns"] or [f"value_{i+1}" for i in range(k)]}, "max_rows": max_rows},
+               "params": {"nonzero": min(4, tricklet, atoms)},
+               "training": {"tricklet": tricklet, "atoms": atoms, "solver": 0, "max_iter": 10, "seed": seed,
+                            "solver_max_iter": 5000, "solver_tolerance": 1e-6}}
+        cfg_path.write_text(json.dumps(cfg, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        train_manifest.append({"columns": k, "config_path": str(cfg_path.resolve()), "dataset_id": row.get("dataset_id"),
+                               "path": row["path"], "split_group": row["split_group"], "split_group_disjoint": True,
+                               "row_count": rows_n, "tricklet": tricklet, "atoms": atoms,
+                               "recommended_output": f"corad_models/cols_{k}"})
     (output_dir / "corad_train_manifest.json").write_text(json.dumps({"schema":"tscb-corad-train-v1","seed":seed,"datasets":train_manifest}, indent=2, sort_keys=True)+"\n", encoding="utf-8")
     coupling = {"low":0,"mid":0,"high":0}
     for r in selected:
         c = _coupling(r)
         if c is not None: coupling["low" if c < .2 else "mid" if c < .6 else "high"] += 1
-    summary = {"anchors":len(selected),"rd_subset":len(rd),"phase4":{k:len(v) for k,v in lists.items()},"covered_domains":sorted({r.get("domain") for r in selected if r.get("domain")}),"covered_subdomains":sorted({r.get("subdomain") for r in selected if r.get("subdomain")}),"covered_dtypes":sorted({r.get("dtype") for r in selected if r.get("dtype")}),"covered_size_tiers":sorted({r.get("size_tier") for r in selected if r.get("size_tier")}),"covered_layouts":sorted({r.get("layout") for r in selected if r.get("layout")}),"hot_cache_count":sum(int(r.get("file_size_bytes",0)) < 4*1024*1024 for r in selected),"cold_cache_count":sum(48*1024*1024 <= int(r.get("file_size_bytes",0)) <= max_anchor_mb*1024*1024 for r in selected),"coupling_regime_counts":coupling,"open_reproducible_core_ratio":sum(bool(r.get("open_reproducible_core")) for r in selected)/len(selected) if selected else 0,"corad_holdout_disjoint":sum(x["split_group_disjoint"] for x in train_manifest),"corad_holdout_count":len(train_manifest)}
+    summary = {
+        "anchors": len(selected), "rd_subset": len(rd),
+        "rd_is_strict_subset": {r["path"] for r in rd} < anchor_paths,
+        "missing_subdomains": missing_subdomains, "phase4": phase4_counts,
+        "covered_domains": sorted({r["domain"] for r in selected if r.get("domain")}),
+        "covered_subdomains": sorted(anchored),
+        "covered_dtypes": sorted({r["dtype"] for r in selected if r.get("dtype")}),
+        "covered_size_tiers": sorted({r["size_tier"] for r in selected if r.get("size_tier")}),
+        "covered_layouts": sorted({r["layout"] for r in selected if r.get("layout")}),
+        "hot_cache_count": sum(r["file_size_bytes"] < 4 * 1024 * 1024 for r in selected),
+        "cold_cache_count": sum(48 * 1024 * 1024 <= r["file_size_bytes"] <= max_anchor_mb * 1024 * 1024
+                                for r in selected),
+        "coupling_regime_counts": coupling,
+        "open_reproducible_core_ratio": sum(r["open_reproducible_core"] for r in selected) / len(selected) if selected else 0,
+        "corad_holdout_disjoint": len(train_manifest), "corad_holdout_count": len(train_manifest),
+    }
     (output_dir / "anchors_summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True)+"\n", encoding="utf-8")
     return manifest
 

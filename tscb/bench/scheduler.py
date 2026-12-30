@@ -17,6 +17,7 @@ from analysis.instrumentation import select_physical_core_groups
 from analysis.instrumentation.native_counters import is_instrumented_build
 
 ROOT = Path(__file__).resolve().parents[2]
+INTEGRITY_VALUES = {"", "ok", "length_mismatch", "bound_violated", "silent_corruption", "unknown"}
 
 
 def should_fallback_subprocess(returncode, log_tail):
@@ -89,7 +90,7 @@ def _worker(spec_path):
         expanded = []
         for config, labels in cases:
             selection = str(config.get("selection"))
-            dtype = config.get("input", {}).get("source", {}).get("dtype", "")
+            dtype = config.get("input", {}).get("source", {}).get("dtype") or labels.get("dtype", "")
             bounded = selection in _ERROR_PARAMETERS or (selection == "31" and not str(dtype).startswith(("int", "uint")))
             if not bounded:
                 expanded.append((config, labels))
@@ -106,6 +107,8 @@ def _worker(spec_path):
         resume=spec["resume"],
         workers=1,
         cpu_affinity=affinity,
+        outer_max_procs=spec["outer_max_procs"],
+        profile=spec["profile"],
         build_dir=spec.get("build_dir"),
         skip_features=spec.get("skip_features", True),
         cleanup_binaries=spec.get("cleanup_binaries", True),
@@ -203,6 +206,8 @@ def _write_worker_spec(path, chunk, output, resume, affinity, plan, build_dir, k
         "cleanup_binaries": True,
         "build_dir": str(build_dir) if build_dir else None,
         "cpu_affinity": list(affinity),
+        "outer_max_procs": plan.physical_core_budget,
+        "profile": plan.profile,
         "rel_bounds": chunk.rel_bounds if chunk.rel_bounds is not None else plan.rel_bounds,
         "error_bounds": plan.error_bounds,
         "wave": chunk.wave,
@@ -243,28 +248,44 @@ def _merge_wave(output, wave, chunks, *, keep_case_artifacts="compact", keep_wor
     result_dir = output / "results"
     result_dir.mkdir(parents=True, exist_ok=True)
     paths = [chunks_root / f"chunk_{chunk.index:04d}" / "chunk.csv" for chunk in chunks]
-    paths = [path for path in paths if path.is_file()]
     if not paths:
         return None
+    headers = {}
+    fields = {}
+    for path in paths:
+        with path.open(newline="", encoding="utf-8") as inp:
+            header = next(csv.reader(inp), [])
+        if not header:
+            raise ValueError(f"missing CSV header: {path}")
+        if len(header) != len(set(header)):
+            raise ValueError(f"duplicate CSV column names: {path}")
+        headers[path] = header
+        fields.update(dict.fromkeys(header))
+    fieldnames = list(fields)
     target = result_dir / f"{wave}.csv.gz"
     temporary = target.with_name(target.name + ".tmp")
-    merged = 0
-    with gzip.open(temporary, "wt", newline="", encoding="utf-8") as out:
-        writer = None
-        for path in paths:
-            with path.open(newline="", encoding="utf-8") as inp:
-                reader = csv.reader(inp)
-                try:
-                    header = next(reader)
-                except StopIteration:
-                    continue
-                if writer is None:
-                    writer = csv.writer(out)
-                    writer.writerow(header)
-                for row in reader:
-                    writer.writerow(row)
-                    merged += 1
-    temporary.replace(target)
+    merged = expected = 0
+    try:
+        with gzip.open(temporary, "wt", newline="", encoding="utf-8") as out:
+            writer = csv.DictWriter(out, fieldnames=fieldnames)
+            writer.writeheader()
+            for path, header in headers.items():
+                rows = 0
+                with path.open(newline="", encoding="utf-8") as inp:
+                    reader = csv.reader(inp)
+                    next(reader)
+                    for rows, row in enumerate(reader, 1):
+                        if len(row) != len(header):
+                            raise ValueError(f"{path}:{reader.line_num}: expected {len(header)} fields, got {len(row)}")
+                        writer.writerow(dict(zip(header, row)))
+                        merged += 1
+                done = path.with_name("chunk.done")
+                expected += json.loads(done.read_text(encoding="utf-8"))["rows"] if done.is_file() else rows
+        if merged != expected:
+            raise ValueError(f"{wave}: expected {expected} chunk rows, merged {merged}")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
     failure_records = []
     for chunk in chunks:
         directory = chunks_root / f"chunk_{chunk.index:04d}"
@@ -297,9 +318,10 @@ def _merge_wave(output, wave, chunks, *, keep_case_artifacts="compact", keep_wor
 
 def _audit(output):
     output = Path(output)
-    total = 0
+    total = passed_rows = failed_rows = skipped_rows = malformed_rows = 0
     status_counts = Counter()
     integrity_counts = Counter()
+    invalid_integrity_values = set()
     bound_counts = Counter()
     failed_codecs = Counter()
     skipped_codecs = Counter()
@@ -307,12 +329,23 @@ def _audit(output):
     for path in sorted((output / "results").glob("*.csv.gz")):
         rows = passed = failed = skipped = integrity_ok = bound_false = 0
         with gzip.open(path, "rt", newline="", encoding="utf-8") as handle:
-            for row in csv.DictReader(handle):
+            reader = csv.reader(handle)
+            header = next(reader, [])
+            if not header or len(header) != len(set(header)):
+                raise ValueError(f"invalid CSV header: {path}")
+            for values in reader:
                 total += 1
                 rows += 1
+                if len(values) != len(header):
+                    malformed_rows += 1
+                    continue
+                row = dict(zip(header, values))
                 current_status = row.get("status", "unknown")
                 status_counts[current_status] += 1
-                integrity_counts[row.get("integrity_status", "unknown")] += 1
+                integrity = row.get("integrity_status", "unknown")
+                integrity_counts[integrity] += 1
+                if integrity not in INTEGRITY_VALUES:
+                    invalid_integrity_values.add(integrity)
                 bound_counts[row.get("bound_met", "unknown")] += 1
                 if current_status in {"ok", "passed", "pass", "success"}:
                     passed += 1
@@ -322,10 +355,13 @@ def _audit(output):
                 elif current_status in {"skipped", "not_applicable"}:
                     skipped += 1
                     skipped_codecs[row.get("selection", "unknown")] += 1
-                if row.get("integrity_status") == "ok":
+                if integrity == "ok":
                     integrity_ok += 1
                 if str(row.get("bound_met", "")).lower() == "false":
                     bound_false += 1
+        passed_rows += passed
+        failed_rows += failed
+        skipped_rows += skipped
         per_wave.append({
             "wave": path.name[:-7],
             "file": f"results/{path.name}",
@@ -346,10 +382,18 @@ def _audit(output):
             failed_chunks = []
     if failed_chunks:
         _write_json(output / "failures" / "failed_chunks.json", failed_chunks)
+    integrity_failed = bool(failed_chunks or invalid_integrity_values or malformed_rows)
+    all_failed = total > 0 and passed_rows == 0 and failed_rows > 0
     return {
-        "status": "failed" if failed_chunks else "passed",
-        "integrity_status": "failed" if failed_chunks else "ok",
+        "status": "failed" if integrity_failed or all_failed else "passed",
+        "integrity_status": "failed" if integrity_failed else "ok",
         "total_rows": total,
+        "passed_rows": passed_rows,
+        "failed_rows": failed_rows,
+        "skipped_rows": skipped_rows,
+        "pass_rate": passed_rows / total if total else 0.0,
+        "malformed_rows": malformed_rows,
+        "invalid_integrity_values": sorted(invalid_integrity_values),
         "status_counts": dict(status_counts),
         "integrity_status_counts": dict(integrity_counts),
         "bound_met_counts": dict(bound_counts),
@@ -470,11 +514,20 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
         raise ValueError("invalid keep_case_artifacts")
 
     if plan.profile == "patched-compare":
-        dataset_dir = next((Path(item.path).parent for item in plan.items), output)
+        import numpy as np
+
+        paths = []
+        for item in plan.items:
+            path = Path(item.path)
+            if path.suffix.lower() != ".npy" or item.columns != 1 or item.layout not in {"v", "1d_values"}:
+                continue
+            values = np.load(path, mmap_mode="r", allow_pickle=False)
+            if values.ndim == 1 and values.size and values.dtype.kind in "iuf":
+                paths.append(str(path.resolve()))
         paired = output / "results" / "patched_compare.csv"
         paired.parent.mkdir(parents=True, exist_ok=True)
         process = subprocess.run(
-            [sys.executable, "-m", "analysis.patched_codecs.run_paired", "--dataset-dir", str(dataset_dir), "--output", str(paired)],
+            [sys.executable, "-m", "analysis.patched_codecs.run_paired", "--output", str(paired), "--files", *paths],
             cwd=str(ROOT), capture_output=True, text=True, timeout=timeout,
         )
         status = "passed" if process.returncode == 0 else "failed"
@@ -482,7 +535,7 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
         _write_json(output / "_work" / "scheduler_state.json", state)
         manifest = _manifest(plan, output, state, status, started, build_dir, keep_case_artifacts, keep_work)
         _write_json(output / "run_manifest.json", manifest)
-        audit = {"status": status, "integrity_status": "ok" if status == "passed" else "failed", "total_rows": 0, "status_counts": {}, "integrity_status_counts": {}, "bound_met_counts": {}, "top_failed_codecs": [], "top_skipped_codecs": [], "per_wave": [], "failed_chunks": []}
+        audit = {"status": status, "integrity_status": "ok" if status == "passed" else "failed", "total_rows": 0, "passed_rows": 0, "failed_rows": 0, "skipped_rows": 0, "pass_rate": 0.0, "malformed_rows": 0, "invalid_integrity_values": [], "status_counts": {}, "integrity_status_counts": {}, "bound_met_counts": {}, "top_failed_codecs": [], "top_skipped_codecs": [], "per_wave": [], "failed_chunks": []}
         _write_json(output / "audit_summary.json", audit)
         _write_wave_index(output, [])
         _summary(output, manifest, audit, keep_case_artifacts=keep_case_artifacts)
@@ -674,18 +727,17 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
         _write_json(state_path, state)
 
     failed_chunks = [entry for entry in state["chunks"] if entry.get("status") == "failed"]
-    state["status"] = "failed" if failed_chunks else "passed"
+    audit = _audit(output)
+    status = state["status"] = audit["status"]
     state["finished_at"] = time.time()
     _write_json(state_path, state)
     if not failed_chunks and not keep_work and keep_case_artifacts != "all":
         shutil.rmtree(chunks_root, ignore_errors=True)
-    audit = _audit(output)
     _write_json(output / "audit_summary.json", audit)
     _write_wave_index(output, audit["per_wave"])
     join_summary = None
     if join_features is not None:
         join_summary = join_bench_with_features(output, Path(join_features), output / "joined")
-    status = audit["status"]
     manifest = _manifest(plan, output, state, status, started, build_dir, keep_case_artifacts, keep_work, join_summary)
     _write_json(output / "run_manifest.json", manifest)
     _summary(output, manifest, audit, keep_case_artifacts=keep_case_artifacts)

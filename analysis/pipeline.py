@@ -51,11 +51,14 @@ def _build_directory(build_dir):
     return (ROOT / os.environ.get("BUILD_DIR", "build")).resolve()
 
 
-def _execution_audit(cpu_affinity, build_dir, external_concurrency):
+def _execution_audit(cpu_affinity, build_dir, external_concurrency, *, outer_max_procs=1, profile=None):
     instrumented = is_instrumented_build(_build_directory(build_dir))
     return {"external_concurrency": external_concurrency, "cpu_affinity": format_affinity(cpu_affinity),
+            "outer_max_procs": outer_max_procs, "profile": profile,
             "build_variant": "instrumented" if instrumented else "native",
-            "timing_valid": external_concurrency == 1 and not instrumented}
+            "timing_valid": (external_concurrency == outer_max_procs == 1 and not instrumented
+                             and cpu_affinity is not None and len(cpu_affinity) == 1
+                             and profile not in {"cr-full", "quick", "lossless"})}
 
 
 def _run_tscb_in_process(command, args, *, source_digest=None, timeout=None, cpu_affinity=None):
@@ -350,6 +353,16 @@ def _minimal_scale_features(values, valid_mask=None):
     return {"length": n, "range": rng, "std": std, "riqd": riqd, "features_skipped": True}
 
 
+def _max_abs_error(x, x_hat, mask):
+    if x.dtype == x_hat.dtype and np.array_equal(x, x_hat):
+        valid = np.isfinite(x)
+        if mask is not None:
+            valid &= mask
+        return 0.0 if valid.any() else None
+    x, x_hat, valid = _pairs(x, x_hat, mask)
+    return np.max(np.abs(x_hat[valid] - x[valid])) if valid.any() else None
+
+
 def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: str = "float64",
                           dataset_id: str = "", column: str = "", time_mode: str = "V",
                           recover_if_missing: bool = True, metadata: dict | None = None,
@@ -358,7 +371,8 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
                           cpu_affinity: Sequence[int] | None = None, build_dir: Path | None = None,
                           external_concurrency: int = 1, codec_input=None, parent_valid_mask=None,
                           row_mapping=None, hidden_truth=None, drop_missing=False, window_features=None,
-                          published=None, codec_valid_mask=None, skip_features: bool = False) -> dict:
+                          published=None, codec_valid_mask=None, skip_features: bool = False,
+                          outer_max_procs: int = 1, profile: str | None = None) -> dict:
     """Analyze a saved run, reusing or creating recovered.bin.
 
     Supply original timestamps in Unix milliseconds when recovery expanded
@@ -386,12 +400,20 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     fed = _value_matrix(original_values if codec_input is None else codec_input)
     if fed.shape != (frame["rows"], len(frame["columns"])) and not (codec_input is None and fed.shape == (frame["rows"], 1)):
         raise ValueError("codec_input must contain one row per prepared input row")
-    x = fed[:, 0 if fed.shape[1] == 1 else column_index].astype(x_hat.dtype, copy=False)
+    fed_index = 0 if fed.shape[1] == 1 else column_index
+    x = fed[:, fed_index].astype(x_hat.dtype, copy=False)
+    if codec_valid_mask is not None:
+        codec_valid_mask = np.asarray(codec_valid_mask, dtype=bool)
+        if codec_valid_mask.shape != fed.shape:
+            raise ValueError("codec_valid_mask must contain one flag per prepared value")
+        column_mask = codec_valid_mask[:, fed_index]
+        valid_mask = column_mask if valid_mask is None else column_mask & np.asarray(valid_mask, dtype=bool)
 
     if source_axis is not None and source_axis.shape != x.shape:
         raise ValueError("source_timestamps must contain one timestamp per original value")
 
     aligned_x, aligned_hat = x, x_hat
+    decoded = decoded_full if fed.shape[1] > 1 else x_hat[:, None]
     axis_path = run_dir / (RECOVERED + ".time.bin")
     regular_axis = frame.get("regular_time_axis") or {}
     if regular_axis.get("mode") == "dense-native-timestamp" and source_axis is not None:
@@ -399,6 +421,7 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
         if np.any((offsets < 0) | (offsets >= len(x_hat))):
             raise ValueError("source_timestamps must lie within the recovered time axis")
         aligned_hat = x_hat[offsets]
+        decoded = decoded[offsets]
     elif frame.get("codec_input_rows") == len(x_hat) or selection == "80":
         aligned_x = x[:len(x_hat)]
     aligned = len(aligned_x) == len(aligned_hat)
@@ -424,13 +447,20 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     features, snapshot, multivariate = compute_features() if window_features is None else window_features(compute_features)
 
     child_records = record.get("column_groups", ())
+    group_bounds = []
     if child_records:
-        bounds = {_epsilon({**record, **child}, group["frame"])
-                  for child, group in zip(child_records, frame["groups"], strict=True)
-                  if column_index in group["columns"]}
-        epsilon = bounds.pop() if len(bounds) == 1 else None
+        column_bounds = [set() for _ in frame["columns"]]
+        for child, group in zip(child_records, frame["groups"], strict=True):
+            bound = _epsilon({**record, **child}, group["frame"])
+            for index in group["columns"]:
+                column_bounds[index].add(bound)
+            if bound is not None:
+                start = group.get("row_start", 0)
+                group_bounds.append((group["columns"], slice(start, start + group["frame"]["rows"]), bound))
+        epsilons = [bounds.pop() if len(bounds) == 1 else None for bounds in column_bounds]
     else:
-        epsilon = _epsilon(record, frame)
+        epsilons = [_epsilon(record, frame)] * len(frame["columns"])
+    epsilon = epsilons[column_index]
     errors = (aligned_x, aligned_hat) if aligned else (x[:0], x_hat[:0])
     paired_mask = None if valid_mask is None else np.asarray(valid_mask, dtype=bool)[:len(errors[0])]
     tier1 = compute_tier1_extras(*errors, epsilon_used=epsilon, valid_mask=paired_mask)
@@ -438,6 +468,41 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     paired = np.isfinite(errors[0]) & np.isfinite(errors[1])
     if paired_mask is not None:
         paired &= paired_mask
+    column_errors = {column_index: tier1["max_abs_error"]}
+    bound_checks = []
+    if tier1["out_of_bound_ratio"] is not None:
+        bound_checks.append(tier1["out_of_bound_ratio"] == 0)
+    if aligned and fed.shape[1] > 1:
+        for index in range(fed.shape[1]):
+            if index == column_index:
+                continue
+            mask = None if codec_valid_mask is None else codec_valid_mask[:len(decoded), index]
+            error = column_errors[index] = _max_abs_error(fed[:len(decoded), index], decoded[:, index], mask)
+            if error is not None and epsilons[index] is not None:
+                bound_checks.append(error <= epsilons[index])
+    if aligned:
+        for indices, window, bound in group_bounds:
+            for index in indices:
+                if index not in column_errors or epsilons[index] is not None:
+                    continue
+                mask = paired_mask if index == column_index else (
+                    None if codec_valid_mask is None else codec_valid_mask[:len(decoded), index])
+                error = _max_abs_error(fed[:len(decoded), index if fed.shape[1] > 1 else 0][window],
+                                       decoded[:, index if fed.shape[1] > 1 else 0][window],
+                                       None if mask is None else mask[window])
+                if error is not None:
+                    bound_checks.append(error <= bound)
+    max_error = max((error for error in column_errors.values() if error is not None), default=None)
+    bound_met = record.get("bound_met")
+    if bound_checks and bound_met is not False:
+        bound_met = all(bound_checks)
+    integrity = (record.get("quality") or {}).get("integrity_status")
+    if not aligned:
+        integrity = "length_mismatch"
+    elif (entry.get("lossless") is True or selection in {"14", "15", "89"}) and record.get("recovery_exact") is False:
+        integrity = "silent_corruption"
+    elif bound_met is False and integrity in {None, "", "ok", "unknown"}:
+        integrity = "bound_violated"
     rmse = tier1["rmse"]
     if save_error_sequences and aligned and rmse is not None and rmse > 0:
         raw, reconstructed, _ = _pairs(*errors)
@@ -447,6 +512,8 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     riqd = features.get("riqd")
     nrmse = _normalize_rmse(rmse, features.get("range"))
     tier4 = summarize_tier4_from_record(record)
+    discarded_rows = record.get("discarded_input_rows", (record.get("quality") or {}).get("discarded_input_rows", 0))
+    coverage = record.get("input_coverage_ratio", 1 - discarded_rows / frame["rows"] if discarded_rows else 1.0)
     delivery = record.get("time_delivery", time_mode)
     provenance = record.get("provenance", {})
     files = provenance.get("files", [])
@@ -458,22 +525,14 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
            **{key: record.get(key) for key in ("input_bytes", "value_bytes", "payload_bytes",
               "complete_delivery_bytes", "recovery_exact", "time_axis_bytes", "start_time_bytes")},
            **tier1, **tier2, **tier4, "time_mode": delivery, "time_delivery": delivery,
+           "discarded_input_rows": discarded_rows, "input_coverage_ratio": coverage,
            "native_time_mode": tier4["time_mode"], "recovered_rows": len(x_hat),
            "compared_values": int(np.count_nonzero(paired)),
            "sample_alignment": "paired" if aligned else "different_sample_count",
            "delivery_bytes": record.get("complete_delivery_bytes"),
-           "bound_met": (
-               record.get("bound_met")
-               if record.get("bound_met") is not None
-               else (tier1["out_of_bound_ratio"] == 0.0 if epsilon is not None and tier1["out_of_bound_ratio"] is not None else None)
-           ),
-           "integrity_status": (
-               "length_mismatch" if not aligned
-               else (record.get("quality") or {}).get("integrity_status")
-               or ("silent_corruption" if (entry.get("lossless") is True or selection in {"14", "15", "89"}) and record.get("recovery_exact") is False
-                   else ("bound_violated" if (record.get("bound_met") is False or (epsilon is not None and (tier1["out_of_bound_ratio"] or 0.0) > 0.0))
-                         else "ok"))
-           ),
+           "eval_column": frame["columns"][column_index],
+           "max_abs_error_all_cols": float(max_error) if max_error is not None else None,
+           "bound_met": bound_met, "integrity_status": integrity or "ok",
            "error_bound_mode": (
                "abs" if epsilon is not None
                else "lossless" if (
@@ -487,13 +546,8 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
            "eps_over_riqd": epsilon / riqd if epsilon is not None and riqd else None,
            "nrmse": nrmse, "inv_nrmse": 1 / nrmse if nrmse else None,
            "nrmse_std": _normalize_rmse(rmse, features.get("std")),
-           **_execution_audit(cpu_affinity, build_dir, external_concurrency)}
-    if fed.shape[1] > 1:
-        decoded = decoded_full
-        if regular_axis.get("mode") == "dense-native-timestamp" and source_timestamps is not None:
-            decoded = decoded[offsets]
-    else:
-        decoded = aligned_hat[:, None]
+           **_execution_audit(cpu_affinity, build_dir, external_concurrency,
+                              outer_max_procs=outer_max_procs, profile=profile)}
     if aligned and fed.shape == decoded.shape and fed.shape[1] > 1 and not (
             published is not None and published.layout in {"scientific_field", "3d_temporal_tensor"}):
         row["corr_matrix_fro_err"] = cross_channel_correlation_error(fed, decoded, codec_valid_mask)
@@ -502,13 +556,16 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     parent = original_values if codec_input is not None else fed
     if parent_valid_mask is None and original_values is codec_input:
         parent_valid_mask = codec_valid_mask
-    if parent_valid_mask is None and codec_input is None and valid_mask is not None:
-        parent_valid_mask = valid_mask
+    if parent_valid_mask is None and codec_input is None:
+        parent_valid_mask = codec_valid_mask
+        if valid_mask is not None:
+            parent_valid_mask = np.isfinite(fed) if parent_valid_mask is None else parent_valid_mask.copy()
+            parent_valid_mask[:, fed_index] &= valid_mask
     row.update(_window_metrics(fed, decoded, parent, parent_valid_mask, row_mapping, hidden_truth,
                                record.get("complete_delivery_bytes"), drop_missing=drop_missing,
                                codec_rows=frame.get("codec_input_rows")))
     if published is not None and published.view == "precision_control":
-        bits_per_value = 8 * record["payload_bytes"] / fed.size
+        bits_per_value = tier4["bits_per_value"] if "coded_rows" in record else 8 * record["payload_bytes"] / fed.size
         row.update(source_dtype=published.source_dtype, effective_bitwidth=published.effective_bitwidth,
                    cast_max_abs_err=published.entry.get("cast_max_abs_err"),
                    cast_max_rel_err=published.entry.get("cast_max_rel_err"), bits_per_value=bits_per_value,
@@ -541,7 +598,8 @@ def run_and_collect(config_path: Path, output_dir: Path, original_values: np.nda
                     cpu_affinity: Sequence[int] | None = None, build_dir: Path | None = None,
                     external_concurrency: int = 1, codec_input=None, parent_valid_mask=None,
                     row_mapping=None, hidden_truth=None, drop_missing=False, window_features=None,
-                    published=None, source_digest=None, skip_features: bool = False) -> dict:
+                    published=None, source_digest=None, skip_features: bool = False,
+                    outer_max_procs: int = 1, profile: str | None = None) -> dict:
     """Run and recover a config; optionally score against its parent window."""
     config_path, output_dir = Path(config_path).resolve(), Path(output_dir).resolve()
     args = () if published is None else ("--dataset", published.dataset_path, "--manifest", published.manifest_path)
@@ -587,7 +645,7 @@ def run_and_collect(config_path: Path, output_dir: Path, original_values: np.nda
                                  codec_valid_mask=codec_valid_mask,
                                  save_error_sequences=save_error_sequences, cpu_affinity=cpu_affinity,
                                  build_dir=build_dir, external_concurrency=external_concurrency,
-                                 skip_features=skip_features)
+                                 skip_features=skip_features, outer_max_procs=outer_max_procs, profile=profile)
 
 
 def _wide_row(row):

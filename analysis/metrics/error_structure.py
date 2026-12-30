@@ -211,6 +211,10 @@ def compute_tier2_error_structure(x, x_hat, *, valid_mask=None, block_window=16,
         q1, q3 = np.quantile(x, [.25, .75])
         shifts_ok = bool(np.any(np.minimum(kl_window, lengths // 4) >= 4))
         stl_ok = bool(np.any(lengths >= 2 * period))
+        has_extrema = has_var and any(
+            len(find_peaks(run)[0]) or len(find_peaks(-run)[0])
+            for run in np.split(x, boundaries) if len(run) >= 3
+        )
         result.update(
             error_bias=0.0,
             error_var=0.0 if len(x) > 1 else None,
@@ -220,20 +224,17 @@ def compute_tier2_error_structure(x, x_hat, *, valid_mask=None, block_window=16,
             kl_divergence=0.0,
             trend_rmse=0.0, remainder_rmse=0.0, error_lowpass_rmse=0.0, error_highpass_rmse=0.0,
             stl_trend_rmse=0.0 if stl_ok else None, stl_seasonal_rmse=0.0 if stl_ok else None,
-            error_skew=0.0, error_kurt=0.0,
             error_q05=0.0, error_q50=0.0, error_q95=0.0, abs_error_q99=0.0, abs_error_q999=0.0,
             wasserstein_1=0.0, wasserstein_1_over_iqr=0.0 if q3 > q1 else None, ks_stat=0.0,
             pearson_r=1.0 if has_var else None, cosine_similarity=1.0 if has_nz else None,
             psd_rel_l2_err=0.0 if has_var else None, dominant_freq_shift=0.0 if has_var else None,
             top1pct_peak_mae=0.0, top1pct_peak_rmse=0.0,
-            local_extrema_recall=1.0 if (has_var and len(x) >= 3) else None,
-            local_extrema_amp_ratio=1.0 if (has_var and len(x) >= 3) else None,
+            local_extrema_recall=1.0 if has_extrema else None,
+            local_extrema_amp_ratio=1.0 if has_extrema else None,
         )
         for width in {4, 16, 64, block_window}:
             result[f"spatial_corr_alpha_{width}"] = 0.0 if int(np.sum(lengths // width)) >= 2 else None
         result["spatial_corr_alpha"] = result["spatial_corr_alpha_16"]
-        for lag in acf_lags:
-            result[f"error_acf_{lag}"] = 0.0 if bool(np.any(lengths > lag)) else None
         return result
 
     error = x_hat - x

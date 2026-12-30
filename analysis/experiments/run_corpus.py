@@ -241,7 +241,8 @@ def _cached_rows(runs, build_dir, audit, save_error_sequences, success_status):
 
 def _run_cases(cases, output_dir, stem, *, resume=False, csv_only=False, enrich=None, workers: int = 1,
                cpu_affinity=None, build_dir=None, export=True, save_error_sequences=False, success_status="passed",
-               skip_features: bool = False, cleanup_binaries: bool = False, pin_workers: bool = False):
+               skip_features: bool = False, cleanup_binaries: bool = False, pin_workers: bool = False,
+               outer_max_procs: int = 1, profile: str | None = None):
     if workers < 1:
         raise ValueError("workers must be positive")
     if pin_workers and cpu_affinity is not None:
@@ -252,7 +253,8 @@ def _run_cases(cases, output_dir, stem, *, resume=False, csv_only=False, enrich=
     build_dir = pipeline._build_directory(build_dir)
     if pin_workers and workers == 1:
         cpu_affinity = select_physical_core_groups(1, group_size=1)[0]
-    audit = pipeline._execution_audit(cpu_affinity, build_dir, workers)
+    audit = pipeline._execution_audit(cpu_affinity, build_dir, workers,
+                                      outer_max_procs=outer_max_procs, profile=profile)
     core_pool: Queue[tuple[int, ...]] | None = None
     if pin_workers and workers > 1:
         core_pool = Queue()
@@ -273,6 +275,8 @@ def _run_cases(cases, output_dir, stem, *, resume=False, csv_only=False, enrich=
         path = Path(labels["dataset_path"]) if labels.get("dataset_path") else (
             Path(source["path"]) if "path" in source else None)
         dataset = resolve_published(path, manifest=labels["manifest"]) if labels.get("manifest") else None
+        if dataset is not None:
+            path = dataset.dataset_path
         selectors = source.get("columns", ())
         column = config["input"].get("value_column", "")
         if dataset is not None:
@@ -339,6 +343,7 @@ def _run_cases(cases, output_dir, stem, *, resume=False, csv_only=False, enrich=
             row.update(pipeline.run_and_collect(config_path, run_dir, dataset_id=dataset_id, column=column,
                                                 metadata=metadata, cpu_affinity=effective_affinity, build_dir=build_dir,
                                                 external_concurrency=workers, save_error_sequences=save_error_sequences,
+                                                outer_max_procs=outer_max_procs, profile=profile,
                                                 published=dataset, source_digest=binding, window_features=feature_cache,
                                                 skip_features=skip_features, **window_options))
             if "error_bound_rel_target" in labels:
@@ -462,7 +467,7 @@ def _relative_cases(cases, bounds, basis):
     seen = set()
     for config, labels in cases:
         selection = str(config.get("selection", ""))
-        dtype_hint = labels.get("dtype") or config.get("input", {}).get("source", {}).get("dtype")
+        dtype_hint = config.get("input", {}).get("source", {}).get("dtype") or labels.get("dtype")
         is_int_zfp = selection == "31" and isinstance(dtype_hint, str) and dtype_hint.startswith(("int", "uint"))
         if (selection not in _ERROR_PARAMETERS and selection != "31") or is_int_zfp or labels.get("status") == "not_applicable":
             yield config, labels

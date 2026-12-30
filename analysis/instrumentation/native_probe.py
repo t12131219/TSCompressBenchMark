@@ -4,6 +4,7 @@ import ctypes as C
 import json
 import os
 import csv
+from dataclasses import replace
 import gzip
 import tempfile
 from pathlib import Path
@@ -177,18 +178,19 @@ def _existing_rows(path):
         return []
     return rows
 
-def _row_from_result(item, selection, result=None, error=None):
+def _row_from_result(item, selection, effective_rows, params_signature, result=None, error=None):
     records = (result or {}).get("records") or {}
     record = records if isinstance(records, dict) else (records[-1] if records else {})
     counters = (result or {}).get("counters") or {}
     payload = record.get("payload_bytes")
-    input_bytes = record.get("input_bytes", int(item.row_count) * max(1, int(item.columns)) * (int(item.value_bytes) or 8))
+    input_bytes = record.get("input_bytes", effective_rows * max(1, int(item.columns)) * (int(item.value_bytes) or 8))
     ratio = record.get("compression_ratio_payload")
     if ratio is None:
         ratio = (input_bytes / payload if payload else record.get("compression_ratio"))
     row = {"build_variant":"instrumented", "timing_valid":False, "dataset_id":item.dataset_id or item.path.stem,
            "path":str(item.path), "selection":str(selection), "codec":record.get("codec") or record.get("project") or "",
-           "dtype":item.dtype, "rows":item.row_count, "columns":item.columns,
+           "dtype":item.dtype, "rows":effective_rows, "source_rows":item.row_count, "columns":item.columns,
+           "params_signature":params_signature,
            "status":"failed" if error else record.get("status", "passed"), "error":str(error or record.get("error", "")),
            "compression_ratio":ratio, "payload_bytes":payload,
            "input_bytes":input_bytes, "recovery_exact":record.get("recovery_exact"),
@@ -198,6 +200,8 @@ def _row_from_result(item, selection, result=None, error=None):
 
 def run_manifest_probe(inputs, output_dir, *, selections=DEFAULT_WHITEBOX_SELECTIONS, build_dir=None,
                        max_rows=65536, resume=True, only_v=True) -> dict:
+    if max_rows is not None and max_rows < 1:
+        raise ValueError("max_rows must be positive")
     build = Path(build_dir if build_dir is not None else os.environ.get("BUILD_DIR", _ROOT / "build-instrument")).resolve()
     if not is_instrumented_build(build):
         raise ValueError("white-box probe requires an instrumented build (TSCB_INSTRUMENT=ON)")
@@ -206,34 +210,39 @@ def run_manifest_probe(inputs, output_dir, *, selections=DEFAULT_WHITEBOX_SELECT
     items = discover(inputs)
     output_dir = Path(output_dir).resolve(); output_dir.mkdir(parents=True, exist_ok=True)
     jsonl = output_dir / "whitebox_counters.jsonl.gz"
-    prior = _existing_rows(jsonl) if resume else []
-    done = {(str(r.get("path")), str(r.get("selection"))) for r in prior}
-    rows = list(prior); attempted = passed = failed = skipped = 0
+    rows = [r for r in _existing_rows(jsonl) if "params_signature" in r] if resume else []
+    done = {(r["path"], r["selection"], r["rows"], r["params_signature"]) for r in rows}
+    attempted = passed = failed = skipped = 0
     limits = load_limits()
     with tempfile.TemporaryDirectory() as temporary:
         temp_root = Path(temporary)
         for item in items:
+            effective_rows = item.row_count if max_rows is None else min(item.row_count, max_rows)
+            window = replace(item, row_count=effective_rows)
             for selection in selections:
                 selection = str(selection)
-                if (str(item.path), selection) in done: continue
-                ok, reason, override = check_compatibility(item, selection, only_v=only_v, limits=limits)
+                ok, _, override = check_compatibility(window, selection, only_v=only_v, limits=limits)
                 if not ok:
                     skipped += 1
                     continue
-                codec_max = limits.get("rules", {}).get(selection, {}).get("max_rows")
-                case_rows = min(int(max_rows), int(codec_max)) if max_rows is not None and codec_max else max_rows
-                config = _case_config(item, selection, case_rows, only_v, override)
+                config = _case_config(item, selection, effective_rows, only_v, override)
+                signature = json.dumps({"params": config["params"], "delivery": config["delivery"]},
+                                       sort_keys=True, separators=(",", ":"))
+                key = (str(item.path), selection, effective_rows, signature)
+                if key in done:
+                    continue
                 attempted += 1
                 try:
                     case_dir = temp_root / f"case_{attempted:06d}"
                     result = native_counters.run_instrumented_case(config, case_dir, build_dir=build)
-                    row = _row_from_result(item, selection, result=result)
+                    row = _row_from_result(item, selection, effective_rows, signature, result=result)
                 except (RuntimeError, ValueError, OSError, TypeError) as exc:
-                    row = _row_from_result(item, selection, error=exc)
-                rows.append(row); done.add((str(item.path), selection))
+                    row = _row_from_result(item, selection, effective_rows, signature, error=exc)
+                rows.append(row); done.add(key)
                 if row["status"] == "passed": passed += 1
                 else: failed += 1
-    rows.sort(key=lambda r: (str(r.get("path", "")), str(r.get("selection", ""))))
+    rows.sort(key=lambda r: (str(r.get("path", "")), str(r.get("selection", "")),
+                             r.get("rows", 0), r.get("params_signature", "")))
     with gzip.open(jsonl, "wt", encoding="utf-8") as f:
         for row in rows: f.write(json.dumps(row, sort_keys=True) + "\n")
     fields = sorted({k for r in rows for k in r})

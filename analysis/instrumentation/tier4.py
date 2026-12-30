@@ -70,10 +70,16 @@ def summarize_tier4_from_record(record: dict) -> dict:
         *(f"{scope}_{direction}_bytes_per_second" for scope in ("logical", "e2e")
           for direction in ("encode", "decode")),
     )}
+    performance = record.get("performance", {})
+    for direction in ("encode", "decode"):
+        for key in (f"{direction}_repetitions", f"{direction}_ns_total", f"{direction}_target_met",
+                    f"{direction}_stop_reason", f"{direction}_group_repetitions_min",
+                    f"{direction}_group_repetitions_max"):
+            result[key] = record.get(key, performance.get(key))
     execution = record.get("execution", {})
     for key in ("native_threads", "backend", "cache_regime", "warmup", "llc_bytes", "timing_scope"):
         result[key] = execution.get(key, record.get(key))
-    stages = record.get("performance", {}).get("stages", ())
+    stages = performance.get("stages", ())
     observations = [item for stage in stages for item in (stage, *stage.get("samples", ()))]
     for output_key, stage_key in (("allocated_bytes_peak", "allocated_bytes"),
                                   ("temporary_peak_bytes", "temporary_peak_bytes")):
@@ -81,11 +87,12 @@ def summarize_tier4_from_record(record: dict) -> dict:
         if result[output_key] is None:
             result[output_key] = max((item[stage_key] for item in observations
                                       if item.get(stage_key) is not None), default=None)
-    count = prod(record["shape"]) if record.get("shape") else record.get("n_values")
+    shape = record.get("shape")
+    count = record.get("coded_rows", shape[0]) * prod(shape[1:]) if shape else record.get("n_values")
     payload, cr = record.get("payload_bytes"), record.get("compression_ratio_payload")
     result.update(bits_per_value=8 * payload / count if count and payload is not None else None,
                   log2_cr=log2(cr) if cr and cr > 0 else None, **_query_summary(record))
-    perf = record.get("performance", {}).get("perf_stat", {})
+    perf = performance.get("perf_stat", {})
     result.update({key: perf.get(key) for key in ("ipc", "branch_miss_rate", "llc_miss_per_byte")})
     result["perf_stat_status"] = perf.get("status")
     return result

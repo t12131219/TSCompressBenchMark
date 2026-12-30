@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from analysis import pipeline
+from tscb.inputs.published_dataset import resolve_published
 from tscb.bench.discover import discover
 from tscb.bench.planner import check_compatibility, load_limits
 
@@ -33,10 +35,12 @@ DEFAULT_BUDGET_SPECS = {
 }
 
 
-def _value_range(item, max_rows: int) -> float | None:
+def _value_range(item, max_rows: int, dataset=None) -> float | None:
     path = Path(item.path)
     try:
-        if path.suffix.lower() == ".npy":
+        if dataset is not None:
+            sliced = np.asarray(pipeline._values(dataset, dataset.columns, (0, max_rows)), dtype=np.float64)
+        elif path.suffix.lower() == ".npy":
             arr = np.load(path, mmap_mode="r", allow_pickle=False, max_header_size=65536)
             if arr.dtype.names:
                 return None
@@ -56,7 +60,7 @@ def _value_range(item, max_rows: int) -> float | None:
     return span if span > 0.0 and np.isfinite(span) else None
 
 
-def _values(item, selection, case_max_rows):
+def _values(item, selection, case_max_rows, dataset=None):
     spec = DEFAULT_BUDGET_SPECS[selection]
     n = min(item.row_count, case_max_rows)
     if selection == "61":
@@ -65,7 +69,7 @@ def _values(item, selection, case_max_rows):
     if selection == "90":
         return [(v, {}, {}) for v in spec["values"].get(item.dtype, ())]
     if spec.get("scale_by_range"):
-        span = _value_range(item, n)
+        span = _value_range(item, n, dataset)
         if span is None:
             return []
         key = spec["param_key"]
@@ -79,9 +83,20 @@ def _values(item, selection, case_max_rows):
     return [(v, {}, {}) for v in values]
 
 
-def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, workers=1, resume=True, only_v=True) -> dict:
+def _window_shape(row):
+    if row["status"] != "passed":
+        return {}
+    record = pipeline._read_json(Path(row["run_dir"]) / "records.json")
+    rows, columns = record["shape"]
+    return {"window_rows": rows, "window_columns": columns}
+
+
+def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, window_rows=None,
+                     workers=1, resume=True, only_v=True) -> dict:
     if max_rows < 1 or workers < 1:
         raise ValueError("max_rows and workers must be positive")
+    if window_rows is not None and window_rows < 1:
+        raise ValueError("window_rows must be positive")
     selections = tuple(str(x) for x in (selections or DEFAULT_BUDGET_SPECS))
     unknown = [s for s in selections if s not in DEFAULT_BUDGET_SPECS]
     if unknown:
@@ -90,10 +105,21 @@ def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, wor
     limits = load_limits()
     cases, skipped = [], 0
     for item in items:
+        dataset_path = item.dataset_path or item.path
+        dataset = resolve_published(dataset_path, manifest=item.manifest) if item.manifest else None
+        columns = list(dataset.columns if dataset else item.columns_list)
         for selection in selections:
             spec = DEFAULT_BUDGET_SPECS[selection]
             cap = spec.get("cap", max_rows)
-            case_max_rows = min(max_rows, item.row_count, cap)
+            if window_rows is None:
+                case_max_rows = min(max_rows, item.row_count, cap)
+            else:
+                codec_limit = limits.get("rules", {}).get(selection, {}).get("max_rows")
+                if ((codec_limit is not None and codec_limit < window_rows)
+                        or ("cap" in spec and cap < window_rows)):
+                    skipped += 1
+                    continue
+                case_max_rows = min(window_rows, item.row_count)
             if case_max_rows < 1:
                 skipped += 1
                 continue
@@ -102,7 +128,7 @@ def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, wor
             if not compatible:
                 skipped += 1
                 continue
-            sweep_entries = _values(item, selection, case_max_rows)
+            sweep_entries = _values(item, selection, case_max_rows, dataset)
             if not sweep_entries:
                 skipped += 1
                 continue
@@ -111,22 +137,28 @@ def run_budget_sweep(inputs, output_dir, *, selections=None, max_rows=65536, wor
                 params = {**override, **extra}
                 if param_key not in params:
                     params[param_key] = value
-                source = {"path": str(item.path), "format": item.path.suffix.lower().lstrip(".")}
-                if item.columns_list:
-                    source["columns"] = list(item.columns_list[:item.columns])
-                config = {"selection": selection, "input": {"source": source, "max_rows": case_max_rows},
+                input_spec = {"max_rows": case_max_rows}
+                if dataset is None:
+                    source = {"path": str(item.path), "format": item.path.suffix.lower().lstrip(".")}
+                    if columns:
+                        source["columns"] = columns[:item.columns]
+                    input_spec["source"] = source
+                config = {"selection": selection, "input": input_spec,
                           "repetitions": 1, "execution": {"native_threads": 1, "warmup": 0},
                           "delivery": {"time_mode": "tv" if (not only_v and item.layout in {"tv", "structured_tv"}) else "only-v"},
                           "params": params}
                 labels = {"dataset_id": item.dataset_id or item.path.stem, "path": str(item.path),
-                          "dataset_path": str(item.path), "dtype": item.dtype, "layout": item.layout,
+                          "dataset_path": str(dataset_path), "dtype": item.dtype, "layout": item.layout,
+                          "window_start": 0, "window_rows": case_max_rows, "window_columns": item.columns,
                           "sweep_param": spec["sweep_param"], "sweep_value": value, **extra_labels}
+                if dataset is not None:
+                    labels.update(manifest=str(item.manifest), columns=columns)
                 cases.append((config, labels))
     output_dir = Path(output_dir); output_dir.mkdir(parents=True, exist_ok=True)
     work = output_dir / "_work" if resume else Path(tempfile.mkdtemp(prefix="budget-sweep-"))
     try:
         rows = _run_cases(cases, work, "budget_sweep", resume=resume, workers=workers, skip_features=True,
-                          cleanup_binaries=True, export=True, csv_only=True)
+                          cleanup_binaries=True, export=True, csv_only=True, enrich=_window_shape)
         csv_path = output_dir / "budget_sweep.csv.gz"
         tmp_csv = csv_path.with_suffix(csv_path.suffix + ".tmp")
         source_csv = work / "budget_sweep.csv"
@@ -156,13 +188,14 @@ def main(argv=None) -> int:
     parser.add_argument("--input", "--manifest", dest="inputs", required=True, nargs="+", type=Path)
     parser.add_argument("--selections", nargs="+", default=None)
     parser.add_argument("--max-rows", type=int, default=65536)
+    parser.add_argument("--window-rows", type=int)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--allow-tv", action="store_true")
     args = parser.parse_args(argv)
     run_budget_sweep(args.inputs, args.output_dir, selections=args.selections, max_rows=args.max_rows,
-                     workers=args.workers, resume=not args.no_resume, only_v=not args.allow_tv)
+                     window_rows=args.window_rows, workers=args.workers, resume=not args.no_resume, only_v=not args.allow_tv)
     return 0
 
 

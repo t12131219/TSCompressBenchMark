@@ -1,7 +1,13 @@
 from pathlib import Path
+import csv
+import gzip
 import json
 import tarfile
+from types import SimpleNamespace
+
 import numpy as np
+import pytest
+
 from tscb.bench.discover import discover
 from tscb.bench.planner import build_plan, check_compatibility
 from tscb.bench.scheduler import should_fallback_subprocess
@@ -53,19 +59,56 @@ def test_tensor_manifest_and_zfp_acceptance(tmp_path):
     assert check_compatibility(item, "31")[0]
 
 def test_multi_chunk_wave_merge(tmp_path):
-    import gzip
-    from types import SimpleNamespace
     from tscb.bench.scheduler import _merge_wave
     wave = "01_values_1d_s0_s2"
-    for index, value in enumerate(("a", "b")):
-        directory = tmp_path / "_work" / "chunks" / wave / f"chunk_{index:04d}"; directory.mkdir(parents=True)
-        (directory / "chunk.csv").write_text("selection,status\n7,passed\n" + f"{value},passed\n", encoding="utf-8")
-    _merge_wave(tmp_path, wave, [SimpleNamespace(index=0), SimpleNamespace(index=1)])
-    with gzip.open(tmp_path / "results" / f"{wave}.csv.gz", "rt", encoding="utf-8") as handle:
-        rows = handle.read().splitlines()
-    assert rows[0] == "selection,status"
-    assert len(rows) == 5
-    assert "a,passed" in rows and "b,passed" in rows
+    tables = ("selection,status\n7,passed\n", "status,selection\nfailed,8\n",
+              "status,integrity_status,selection\npassed,ok,9\n")
+    for index, table in enumerate(tables):
+        _chunk_csv(tmp_path, wave, index, table)
+    result = _merge_wave(tmp_path, wave, [SimpleNamespace(index=i) for i in range(len(tables))])
+    assert result["rows"] == 3
+    with gzip.open(tmp_path / result["file"], "rt", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        assert reader.fieldnames == ["selection", "status", "integrity_status"]
+        assert list(reader) == [
+            {"selection": "7", "status": "passed", "integrity_status": ""},
+            {"selection": "8", "status": "failed", "integrity_status": ""},
+            {"selection": "9", "status": "passed", "integrity_status": "ok"},
+        ]
+
+
+def _chunk_csv(root, wave, index, text):
+    directory = root / "_work" / "chunks" / wave / f"chunk_{index:04d}"
+    directory.mkdir(parents=True)
+    (directory / "chunk.csv").write_text(text, encoding="utf-8")
+    return directory
+
+
+@pytest.mark.parametrize("table, exception, message", [
+    (None, FileNotFoundError, "chunk.csv"),
+    ("selection,selection\n7,8\n", ValueError, "duplicate CSV column names"),
+    ("selection,status\n8\n", ValueError, "expected 2 fields, got 1"),
+    ("selection,status\n8,passed,extra\n", ValueError, "expected 2 fields, got 3"),
+])
+def test_merge_rejects_missing_or_invalid_chunks(tmp_path, table, exception, message):
+    from tscb.bench.scheduler import _merge_wave
+
+    _chunk_csv(tmp_path, "wave", 0, "selection,status\n7,passed\n")
+    if table is not None:
+        _chunk_csv(tmp_path, "wave", 1, table)
+    with pytest.raises(exception, match=message):
+        _merge_wave(tmp_path, "wave", [SimpleNamespace(index=0), SimpleNamespace(index=1)])
+    assert not list((tmp_path / "results").iterdir())
+    assert (tmp_path / "_work" / "chunks" / "wave" / "chunk_0000" / "chunk.csv").is_file()
+
+
+def test_merge_checks_reported_chunk_row_count(tmp_path):
+    from tscb.bench.scheduler import _merge_wave
+
+    directory = _chunk_csv(tmp_path, "wave", 0, "selection,status\n7,passed\n")
+    (directory / "chunk.done").write_text(json.dumps({"rows": 2}), encoding="utf-8")
+    with pytest.raises(ValueError, match="expected 2 chunk rows, merged 1"):
+        _merge_wave(tmp_path, "wave", [SimpleNamespace(index=0)])
 
 def test_wave_category_uses_size_tier_and_dry_run_breakdown():
     from tscb.bench.discover import BenchItem
@@ -97,12 +140,33 @@ def test_audit_counts_failed_and_skipped_separately(tmp_path):
         handle.write("selection,status,integrity_status,bound_met\n")
         handle.write("7,skipped,unknown,\n")
         handle.write("7,not_applicable,unknown,\n")
-        handle.write("8,failed,failed,false\n")
+        handle.write("8,failed,unknown,false\n")
     audit = _audit(tmp_path)
     assert audit["top_failed_codecs"] == [("8", 1)]
     assert audit["top_skipped_codecs"] == [("7", 2)]
     assert audit["per_wave"][0]["failed"] == 1
     assert audit["per_wave"][0]["skipped"] == 2
+    assert audit["status"] == "failed"
+    assert (audit["total_rows"], audit["passed_rows"], audit["failed_rows"], audit["skipped_rows"]) == (3, 0, 1, 2)
+    assert audit["pass_rate"] == 0.0
+
+
+@pytest.mark.parametrize("line, invalid, malformed", [
+    ("8,passed,OK", ["OK"], 0),
+    ("8,passed", [], 1),
+    ("8,passed,ok,extra", [], 1),
+])
+def test_audit_rejects_invalid_integrity_or_row_width(tmp_path, line, invalid, malformed):
+    from tscb.bench.scheduler import _audit
+
+    results = tmp_path / "results"
+    results.mkdir()
+    with gzip.open(results / "wave.csv.gz", "wt", encoding="utf-8") as handle:
+        handle.write(f"selection,status,integrity_status\n7,passed,ok\n{line}\n")
+    audit = _audit(tmp_path)
+    assert audit["status"] == audit["integrity_status"] == "failed"
+    assert audit["invalid_integrity_values"] == invalid
+    assert audit["malformed_rows"] == malformed
 
 
 def test_run_plan_compact_layout_and_resume(tmp_path, monkeypatch):
@@ -343,3 +407,259 @@ def test_corad_model_loading_and_contract(tmp_path):
     models = {case[0]["input"]["source"]["path"]: case[0]["params"]["model"] for chunk in plan.chunks for case in chunk.cases}
     assert models[str(one.path)] == str((bank / "cols_1" / "model.bin").resolve())
     assert models[str(four.path)] == str((bank / "cols_4" / "model.bin").resolve())
+
+
+def test_external_anchor_manifest_resolves_canonical_publish_root(tmp_path):
+    pub = tmp_path / "datasets_final"
+    sub = pub / "natural_continuous" / "indexed" / "univariate" / "S0_tiny"
+    sub.mkdir(parents=True)
+    npy = sub / "sample.npy"
+    np.save(npy, np.linspace(0.0, 1.0, 16, dtype="float64"))
+    canonical = pub / "canonical_manifest.json"
+    canonical.write_text(json.dumps({"datasets": [{"path": npy.relative_to(pub).as_posix()}]}), encoding="utf-8")
+
+    ext_dir = tmp_path / "runs" / "p0_prep"
+    ext_dir.mkdir(parents=True)
+    anchor_manifest = ext_dir / "anchors_manifest.json"
+    anchor_manifest.write_text(json.dumps({
+        "datasets": [{
+            "path": str(npy),
+            "dataset_id": "sample",
+            "dtype": "float64",
+            "row_count": 16,
+            "columns": ["value"],
+            "has_missing": False,
+            "layout": "1d_values",
+        }]
+    }), encoding="utf-8")
+
+    items = discover([anchor_manifest])
+    assert len(items) == 1
+    assert items[0].manifest == canonical.resolve()
+
+
+def _published_entry(name, values, layout, columns, **metadata):
+    dtype = values.dtype[columns[0]].name if values.dtype.names else values.dtype.name
+    return {"path": f"{name}.npy", "dataset_id": name, "observation_id": name, "split_group": name,
+            "layout": layout, "representation": "tv" if values.dtype.names else "v",
+            "view": "natural_continuous", "dtype": dtype, "source_dtype": dtype,
+            "numeric_origin": "float" if dtype.startswith("float") else "integer", "columns": columns,
+            "row_count": len(values), "has_missing": False, "missing_rule": {"kind": "none"},
+            "format": "npy", **metadata}
+
+
+def _write_publication(root, *datasets):
+    root.mkdir()
+    for entry, values in datasets:
+        np.save(root / entry["path"], values)
+    (root / "canonical_manifest.json").write_text(
+        json.dumps({"datasets": [entry for entry, _ in datasets]}), encoding="utf-8")
+
+
+def test_published_tv_and_2d_field_run_relative_bench(tmp_path, monkeypatch):
+    from tscb.bench import planner, scheduler
+
+    tv = []
+    for name, step in (("whole", 1000), ("fractional", 1500)):
+        data = np.empty(16, dtype=[("clock", "<i8"), ("signal", "<f8")])
+        data["clock"] = 1_700_000_000_000 + step * np.arange(len(data))
+        data["signal"] = np.arange(len(data)) / 2
+        tv.append((_published_entry(name, data, "structured_tv", ["signal"],
+                                    time={"column": "clock", "unit": "unix_ms"}), data))
+    _write_publication(tmp_path / "datasets_final_with_timestamp", *tv)
+    field = np.arange(64, dtype="float64").reshape(16, 4)
+    _write_publication(tmp_path / "datasets_final_scientific",
+                       (_published_entry("field", field, "scientific_field", ["temperature"],
+                                         field_shape=list(field.shape)), field))
+    integers = np.arange(16, dtype="int64")
+    _write_publication(tmp_path / "datasets_final",
+                       (_published_entry("integers", integers, "1d_values", ["value"]), integers))
+
+    monkeypatch.setattr(planner, "physical_core_count", lambda **_: 2)
+    items = {item.dataset_id: item for item in discover([tmp_path])}
+    assert items["whole"].ts_whole_seconds is True
+    assert items["fractional"].ts_whole_seconds is False
+    plan = planner.build_plan([items[name] for name in ("whole", "fractional", "field")],
+                              profile="cr-full", selections=["31", "62", "63"], max_procs=2, rel_bounds=[0.01])
+    cases = {(labels["dataset_id"], cfg["selection"]) for chunk in plan.chunks for cfg, labels in chunk.cases}
+    assert cases == {("whole", "62"), ("whole", "63"), ("fractional", "62"), ("field", "31")}
+    assert all(cfg["input"] == {"max_rows": None} and labels["manifest"] and labels["dtype"] == "float64"
+               for chunk in plan.chunks for cfg, labels in chunk.cases)
+
+    output = tmp_path / "bench"
+    assert scheduler.run_plan(plan, output, resume=False, keep_work=True, min_free_ram_gb=0)["status"] == "passed"
+    rows = []
+    for path in (output / "results").glob("*.csv.gz"):
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            rows.extend(csv.DictReader(handle))
+    assert {(row["dataset_id"], row["selection"]) for row in rows} == cases
+    for row in rows:
+        assert row["status"] == "passed", row
+        assert row["timing_valid"] == "False"
+        assert row["outer_max_procs"] == "2" and row["profile"] == "cr-full"
+        expected_range = np.ptp(field) if row["dataset_id"] == "field" else 7.5
+        assert float(row["error_bound_requested"]) == pytest.approx(0.01 * expected_range)
+    worker_specs = [json.loads(path.read_text()) for path in output.rglob("worker.json")]
+    assert len(worker_specs) == len(plan.chunks)
+    assert all(spec["outer_max_procs"] == 2 and spec["profile"] == "cr-full" for spec in worker_specs)
+
+    absolute = planner.build_plan([items["integers"]], profile="quick", selections=["31"],
+                                  max_procs=1, error_bounds=[0.1, 0.5])
+    output = tmp_path / "absolute"
+    assert scheduler.run_plan(absolute, output, resume=False)["status"] == "passed"
+    with gzip.open(next((output / "results").glob("*.csv.gz")), "rt", encoding="utf-8") as handle:
+        row, = csv.DictReader(handle)
+    assert row["status"] == "passed" and row["recovery_exact"] == "True", row
+    assert not row["error_bound_requested"]
+
+
+@pytest.mark.parametrize("unit, divisor", [("unix_ms", 1000), ("unix_us", 10**6), ("unix_ns", 10**9)])
+def test_structured_tv_checks_full_axis_in_native_units(tmp_path, unit, divisor):
+    data = np.zeros(10_002, dtype=[("timestamp", "<i8"), ("signal", "<f8")])
+    start = (1_700_000_000 if unit == "unix_ns" else 100) * divisor
+    data["timestamp"] = start + divisor * np.arange(len(data), dtype="int64")
+    fractional = data.copy()
+    fractional["timestamp"][-1] += 1
+    duplicate = data.copy()
+    duplicate["timestamp"][-1] = duplicate["timestamp"][-2]
+    for name, values in (("whole", data), ("fractional", fractional), ("duplicate", duplicate)):
+        np.save(tmp_path / f"{name}.npy", values)
+    entries = [_published_entry(name, values, "structured_tv", ["signal"], time_unit=unit)
+               for name, values in (("whole", data), ("fractional", fractional), ("duplicate", duplicate))]
+    manifest = tmp_path / "canonical_manifest.json"
+    manifest.write_text(json.dumps({"datasets": entries}), encoding="utf-8")
+    whole, fractional, duplicate = discover([manifest])
+    assert check_compatibility(whole, "63")[0]
+    assert check_compatibility(fractional, "62")[0]
+    assert not check_compatibility(fractional, "63")[0]
+    assert duplicate.ts_whole_seconds is True and duplicate.ts_strict_increasing is False
+    assert not check_compatibility(duplicate, "62")[0]
+
+
+@pytest.mark.parametrize("timestamps, compatible", [((1.0, 2.0), True), ((1.0, 2.0000000001), False)])
+def test_whole_seconds_without_integer_tick_units(timestamps, compatible):
+    from tscb.bench.discover import BenchItem
+
+    item = BenchItem(Path("x.csv"), "float64", layout="tv", time_unit="unix_s", timestamps=timestamps)
+    assert check_compatibility(item, "63")[0] is compatible
+
+
+@pytest.mark.parametrize("dtype, columns, params", [
+    ("float64", 1, {}), ("int64", 1, {}), ("float32", 2, {"pair_layout": "morton"}),
+    ("float32", 1, None), ("float64", 2, None), ("int64", 2, None),
+])
+def test_acd_word_and_pair_contract(dtype, columns, params):
+    from tscb.bench.discover import BenchItem
+    from tscb.runner import word
+
+    item = BenchItem(Path("x.npy"), dtype, row_count=16, columns=columns)
+    ok, _, actual = check_compatibility(item, "79")
+    assert ok is (params is not None)
+    if ok:
+        assert actual == params
+        assert word.options("79", actual, dtype, b"", item.row_count, columns)["pair_layout"] == params.get("pair_layout")
+
+
+def test_tv_is_rejected_before_corad_model_admission(tmp_path):
+    from dataclasses import replace
+    import struct
+    from tscb.bench.discover import BenchItem
+
+    model = tmp_path / "model.bin"
+    model.write_bytes(struct.pack("<4sIHHHH", b"CRD1", 16, 1, 4, 2, 1))
+    item = BenchItem(tmp_path / "x.npy", "float64", row_count=16)
+    assert check_compatibility(item, "80", model=model)[0]
+    assert check_compatibility(replace(item, layout="structured_tv"), "80", model=model) == (
+        False, "codec does not accept native time axis", {})
+
+
+def test_join_preserves_runtime_and_offline_features(tmp_path):
+    from tscb.bench.join import join_bench_with_features
+
+    bench = tmp_path / "bench.csv"
+    bench.write_text("dataset_id,column,riqd,length,range,std\na,value,0.25,10,12,2\n", encoding="utf-8")
+    features = tmp_path / "univariate.csv"
+    features.write_text("dataset_id,column,riqd,length,range,std,skew\na,value,0.5,100,20,4,0.2\n", encoding="utf-8")
+    output = tmp_path / "joined.csv"
+    summary = join_bench_with_features(bench, features, output)
+    assert summary["matched_any_rows"] == 1
+    with output.open(encoding="utf-8", newline="") as handle:
+        row, = csv.DictReader(handle)
+    assert row == {"dataset_id": "a", "column": "value", "riqd": "0.25", "length": "10", "range": "12",
+                   "std": "2", "feature_riqd": "0.5", "feature_length": "100", "feature_range": "20",
+                   "feature_std": "4", "skew": "0.2"}
+
+
+def test_wide_lpt_isolates_slow_cases_and_keeps_fast_cases_packed():
+    from collections import Counter, defaultdict
+    from tscb.bench.discover import BenchItem
+    from tscb.bench.planner import HEAVY_WIDE_SELECTIONS, HEAVY_WIDE_WEIGHT
+
+    items = [BenchItem(Path(f"{name}.npy"), "float64", row_count=rows, columns=width, size_tier=tier)
+             for name, rows, width, tier in (("small", 100, 64, "S1_small"), ("large", 2000, 64, "S2_medium"),
+                                            ("edge", 256, 32, "S0_tiny"), ("narrow", 400, 4, "S0_tiny"),
+                                            ("long", 8000, 48, "S3_long"), ("single", 32, 1, "S0_tiny"))]
+    by_path = {str(item.path): item for item in items}
+    selections = ["7", "49", "51", "66"]
+    plan = build_plan(items, selections=selections, max_procs=1)
+    expected = Counter((str(item.path), sel) for item in items for sel in selections
+                       if check_compatibility(item, sel)[0])
+    found = Counter()
+    work_by_wave = defaultdict(list)
+    wide_fast_chunks = []
+    for chunk in plan.chunks:
+        work = 0
+        for cfg, labels in chunk.cases:
+            item = by_path[labels["path"]]
+            selection = cfg["selection"]
+            found[labels["path"], selection] += 1
+            heavy = item.columns >= 32 and selection in HEAVY_WIDE_SELECTIONS
+            if heavy:
+                assert chunk.items == [item] and len(chunk.cases) == 1
+            work += item.row_count * item.columns * (HEAVY_WIDE_WEIGHT if heavy else 1)
+            assert cfg["input"]["max_rows"] is None and cfg["input"]["source"]["columns"] == labels["columns"]
+        work_by_wave[chunk.wave].append(work)
+        if chunk.wave == "03_values_2d_wide_s0_s2" and len(chunk.cases) > 1:
+            wide_fast_chunks.append(chunk)
+    assert found == expected
+    assert len(wide_fast_chunks) == 1 and {item.path.stem for item in wide_fast_chunks[0].items} == {"small", "large"}
+    assert all(work == sorted(work, reverse=True) for work in work_by_wave.values())
+    assert len(work_by_wave["01_values_1d_s0_s2"]) == 1
+
+
+def test_patched_compare_passes_only_planned_1d_files(tmp_path, monkeypatch):
+    from tscb.bench import scheduler
+    from analysis.patched_codecs import run_paired
+
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir(); second.mkdir()
+    chosen = [first / "same.npy", second / "same.npy"]
+    unexpected = first / "unplanned.npy"
+    two_dimensional = first / "matrix.npy"
+    single_column_matrix = first / "matrix_1col.npy"
+    for index, path in enumerate([*chosen, unexpected]):
+        np.save(path, np.arange(8) + index)
+    np.save(two_dimensional, np.ones((8, 2)))
+    np.save(single_column_matrix, np.ones((8, 1)))
+    plan = build_plan(discover([chosen[0], two_dimensional, single_column_matrix, chosen[1]]),
+                      profile="patched-compare", selections=["1"])
+    seen = []
+
+    def paired(cases, repeats):
+        seen.extend((case.dataset, case.values.tolist()) for case in cases)
+        return []
+
+    def launch(command, **kwargs):
+        assert command[1:3] == ["-m", "analysis.patched_codecs.run_paired"]
+        assert "--dataset-dir" not in command
+        return SimpleNamespace(returncode=run_paired.main(command[3:]))
+
+    monkeypatch.setattr(scheduler, "_git_commit", lambda: "test")
+    monkeypatch.setattr(scheduler.subprocess, "run", launch)
+    monkeypatch.setattr(run_paired, "fixtures", lambda: ())
+    monkeypatch.setattr(run_paired, "paired", paired)
+    monkeypatch.setattr(run_paired, "library", lambda *args: chosen[0])
+    output = tmp_path / "out"
+    assert scheduler.run_plan(plan, output)["status"] == "passed"
+    assert seen == [(str(path), (np.arange(8) + index).tolist()) for index, path in enumerate(chosen)]
+    assert (output / "results/patched_compare.csv").is_file()

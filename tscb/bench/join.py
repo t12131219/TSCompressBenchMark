@@ -66,14 +66,11 @@ def join_bench_with_features(bench_path: Path, features_path: Path, output_path:
         raise ValueError(f"no feature tables found under {features_path}")
 
     needed = set()
-    bench_columns = []
     bench_col_set = set()
     for path in bench_files:
         with _open_csv(path) as handle:
             reader = csv.DictReader(handle)
-            for col in reader.fieldnames or ():
-                if col not in bench_col_set:
-                    bench_col_set.add(col); bench_columns.append(col)
+            bench_col_set.update(reader.fieldnames or ())
             for row in reader:
                 dataset_id = row.get("dataset_id")
                 if dataset_id:
@@ -82,8 +79,8 @@ def join_bench_with_features(bench_path: Path, features_path: Path, output_path:
     indexes = {"univariate": {}, "multivariate": {}, "spatial": {}, "temporal_tensor": {}}
     uni_counts = {}
     uni_single = {}
-    added_columns = []
-    added_set = set()
+    feature_columns = {}
+    occupied = set(bench_col_set)
     for table in ("univariate", "multivariate", "spatial", "temporal_tensor"):
         path = feature_tables.get(table)
         if path is None:
@@ -92,11 +89,13 @@ def join_bench_with_features(bench_path: Path, features_path: Path, output_path:
             reader = csv.DictReader(handle)
             source_fields = reader.fieldnames or []
             for col in source_fields:
-                if col in {"dataset_id", "column"}:
+                if col in {"dataset_id", "column"} or col in feature_columns:
                     continue
-                out_col = f"{feature_prefix}{col}" if feature_prefix else col
-                if out_col not in bench_col_set and out_col not in added_set:
-                    added_set.add(out_col); added_columns.append(out_col)
+                out_col = f"{feature_prefix}{col}"
+                while out_col in occupied:
+                    out_col = f"feature_{out_col}"
+                feature_columns[col] = out_col
+                occupied.add(out_col)
             for row in reader:
                 dataset_id = row.get("dataset_id")
                 if not dataset_id or dataset_id not in needed:
@@ -132,7 +131,7 @@ def join_bench_with_features(bench_path: Path, features_path: Path, output_path:
         with _open_csv(source) as inp, opener(temporary, "wt", newline="", encoding="utf-8") as out:
             reader = csv.DictReader(inp)
             file_columns = list(reader.fieldnames or [])
-            fieldnames = file_columns + [col for col in added_columns if col not in file_columns]
+            fieldnames = file_columns + list(feature_columns.values())
             writer = csv.DictWriter(out, fieldnames=fieldnames, extrasaction="ignore")
             writer.writeheader()
             for row in reader:
@@ -157,8 +156,8 @@ def join_bench_with_features(bench_path: Path, features_path: Path, output_path:
                 for table, match in matches.items():
                     counters[f"matched_{table}_rows"] += 1
                     for key, value in match.items():
-                        out_key = f"{feature_prefix}{key}" if feature_prefix else key
-                        if out_key in added_set and out_key not in row:
+                        out_key = feature_columns.get(key)
+                        if out_key is not None and out_key not in row:
                             row[out_key] = value
                 writer.writerow(row)
         temporary.replace(destination)
@@ -168,7 +167,7 @@ def join_bench_with_features(bench_path: Path, features_path: Path, output_path:
                "bench_files": [str(path) for path in bench_files],
                "feature_tables": {key: str(value) for key, value in feature_tables.items()}, **counters,
                "match_rate": counters["matched_any_rows"] / total if total else 0.0,
-               "added_feature_columns_count": len(added_columns),
+               "added_feature_columns_count": len(feature_columns),
                "unmatched_dataset_ids_sample": sorted(unmatched)[:20],
                "outputs": [str(path) for path in destinations]}
     temporary = summary_path.with_name(summary_path.name + ".tmp")

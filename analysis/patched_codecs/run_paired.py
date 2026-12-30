@@ -274,17 +274,20 @@ def paired(cases, repeats):
 
 
 def dataset_cases(parser, args):
-    if args.dataset_dir is None:
-        return ()
     root = args.dataset_dir
-    if not root.is_dir():
-        parser.error(f"not a dataset directory: {root}")
-    paths = [root / name for name in args.datasets] if args.datasets else sorted(root.rglob("*.npy"))
-    if not paths:
-        parser.error(f"no .npy files in {root}")
+    if args.files is not None:
+        paths = args.files
+    elif root is not None:
+        if not root.is_dir():
+            parser.error(f"not a dataset directory: {root}")
+        paths = [root / name for name in args.datasets] if args.datasets else sorted(root.rglob("*.npy"))
+        if not paths:
+            parser.error(f"no .npy files in {root}")
+    else:
+        return ()
     cases = []
     for path in paths:
-        path = path if path.suffix == ".npy" else path.with_suffix(".npy")
+        path = path if path.suffix.lower() == ".npy" else path.with_suffix(".npy")
         try:
             values = np.load(path, allow_pickle=False)
         except (OSError, ValueError) as exc:
@@ -293,22 +296,26 @@ def dataset_cases(parser, args):
             values = values[:, 0]
         if values.ndim != 1 or not values.size or values.dtype.kind not in "iuf":
             parser.error(f"expected one nonempty numeric column: {path}")
-        cases.append(Case(str(path.relative_to(root)), values, args.eps, tuple(CODECS)))
+        cases.append(Case(str(path.relative_to(root) if root is not None else path), values, args.eps, tuple(CODECS)))
     return cases
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures-only", action="store_true")
-    parser.add_argument("--dataset-dir", type=Path)
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--dataset-dir", type=Path)
+    sources.add_argument("--files", type=Path, nargs="*", metavar="PATH", help="explicit .npy files")
     parser.add_argument("--datasets", nargs="+", metavar="NAME", help="relative .npy names under --dataset-dir")
     parser.add_argument("--eps", type=float, default=0.1, help="absolute error for real lossy inputs")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--format", choices=("csv", "json"), default="csv")
     parser.add_argument("--output", type=Path, help="write to a file instead of stdout")
     args = parser.parse_args(argv)
-    if (args.fixtures_only and args.dataset_dir) or (args.datasets and args.dataset_dir is None):
-        parser.error("--datasets requires --dataset-dir, which cannot be combined with --fixtures-only")
+    if args.datasets and args.dataset_dir is None:
+        parser.error("--datasets requires --dataset-dir")
+    if args.fixtures_only and (args.dataset_dir is not None or args.files is not None):
+        parser.error("--fixtures-only cannot be combined with --dataset-dir or --files")
     if args.repeats < 1 or not np.isfinite(args.eps) or args.eps <= 0:
         parser.error("--repeats and --eps must be positive")
     cases = (*fixtures(), *dataset_cases(parser, args))

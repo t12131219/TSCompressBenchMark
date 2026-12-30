@@ -33,7 +33,7 @@ def _run(tmp_path, config, name):
     path.write_text(json.dumps(config))
     out = tmp_path / name
     record = execute.run(ROOT, path, out)
-    assert json.loads((out / "records.json").read_text()) == record
+    assert json.loads((out / "records.json").read_text()) == json.loads(json.dumps(record))
     return record
 
 
@@ -334,14 +334,267 @@ def test_flush_cache_uses_byte_buffer_without_error():
     _flush_cache(bytearray(4096))
 
 
-def test_min_measurement_window_caps_at_1000_repetitions(tmp_path):
+def test_min_measurement_window_caps_at_1000_repetitions(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    # A fixed clock exercises the repetition limit independently of the extension deadline.
+    monkeypatch.setattr(execute, "time", SimpleNamespace(perf_counter_ns=lambda: 0))
+    encode, decode = execute.elf_encode, execute.elf_decode
+
+    def tiny_encode(*args, **kwargs):
+        frame, lengths, _, _ = encode(*args, **kwargs)
+        return frame, lengths, 1, 1
+
+    def tiny_decode(*args, **kwargs):
+        restored, _, _ = decode(*args, **kwargs)
+        return restored, 1, 1
+
+    monkeypatch.setattr(execute, "elf_encode", tiny_encode)
+    monkeypatch.setattr(execute, "elf_decode", tiny_decode)
     source = _source(tmp_path, np.arange(32, dtype=np.float64), "tiny_cap")
-    record = _run(tmp_path, {
-        "selection": 1,
-        "repetitions": 2,
-        "min_encode_ms": 100,
-        "min_decode_ms": 100,
-        "input": source,
-        "execution": {"warmup": 0},
-    }, "capped")
-    assert 2 <= len(record["performance"]["repetitions"]) <= 1000
+    record = _run(tmp_path, {"selection": 1, "repetitions": 2, "min_encode_ms": 100, "min_decode_ms": 100,
+                             "input": source, "execution": {"warmup": 0}}, "capped")
+    for direction in ("encode", "decode"):
+        assert record[f"{direction}_repetitions"] == 1000
+        assert record[f"{direction}_ns_total"] == 1000
+        assert record[f"{direction}_target_met"] is False
+        assert record[f"{direction}_stop_reason"] == "max_repetitions"
+
+
+def test_asymmetric_codec_reuses_verified_frame_and_exports_timing(tmp_path, monkeypatch):
+    from analysis.pipeline import export_wide_table, process_run_directory
+
+    encode, decode = execute.elf_encode, execute.elf_decode
+    encoded_frames, decoded_frames = [], []
+
+    def slow_encode(*args, **kwargs):
+        frame, lengths, _, _ = encode(*args, **kwargs)
+        encoded_frames.append(frame)
+        return frame, lengths, 43_900_000_000, 43_900_000_000
+
+    def fast_decode(*args, **kwargs):
+        decoded_frames.append(args[3])
+        restored, _, _ = decode(*args, **kwargs)
+        return restored, 102_000, 102_000
+
+    monkeypatch.setattr(execute, "elf_encode", slow_encode)
+    monkeypatch.setattr(execute, "elf_decode", fast_decode)
+    values = np.arange(32, dtype=np.float64)
+    config = {"selection": 1, "repetitions": 5, "min_encode_ms": 100, "min_decode_ms": 100,
+              "input": _source(tmp_path, values), "execution": {"warmup": 2}}
+    record = _run(tmp_path, config, "asymmetric")
+    expected = {"encode_repetitions": 5, "decode_repetitions": 981,
+                "encode_ns_total": 219_500_000_000, "decode_ns_total": 981 * 102_000,
+                "encode_target_met": True, "decode_target_met": True,
+                "encode_stop_reason": "target_met", "decode_stop_reason": "target_met"}
+    assert len(encoded_frames) == 7 and len(decoded_frames) == 983
+    assert all(decoded_frames[i] is frame for i, frame in enumerate(encoded_frames))
+    assert all(frame is encoded_frames[-1] for frame in decoded_frames[7:])
+    assert record["cold_start_encode_ns"] == record["encode_ns_median"] == 43_900_000_000
+    assert record["cold_start_decode_ns"] == record["decode_ns_median"] == 102_000
+    stages = {s["name"]: s for s in record["performance"]["stages"]}
+    assert len(stages["codec_encode"]["samples"]) == 5
+    assert len(stages["codec_decode"]["samples"]) == 981
+    assert record["performance"]["repetitions"][-1]["memory"].keys() == {"decode"}
+
+    row = process_run_directory(tmp_path / "asymmetric", values, skip_features=True)
+    csv_path, json_path = tmp_path / "wide.csv", tmp_path / "wide.json"
+    export_wide_table([row], csv_path, json_path)
+    for result in (record, record["performance"], summarize_tier4_from_record(record), row,
+                   json.loads(json_path.read_text())[0]):
+        assert {key: result[key] for key in expected} == expected
+    assert expected.keys() <= set(csv_path.read_text().splitlines()[0].split(","))
+    assert row["discarded_input_rows"] == 0 and row["input_coverage_ratio"] == 1.0
+
+
+def test_encode_extension_retains_the_verified_delivery_and_has_its_own_deadline(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    clock = 0
+    encode, decode = execute.elf_encode, execute.elf_decode
+    encoded_frames, decoded_frames = [], []
+
+    def encode_and_advance(*args, **kwargs):
+        nonlocal clock
+        frame, lengths, _, _ = encode(*args, **kwargs)
+        encoded_frames.append(frame)
+        clock += 3_000_000_000
+        return frame, lengths, 1, 1
+
+    def decode_and_measure(*args, **kwargs):
+        decoded_frames.append(args[3])
+        restored, _, _ = decode(*args, **kwargs)
+        return restored, 40_000_000, 40_000_000
+
+    monkeypatch.setattr(execute, "time", SimpleNamespace(perf_counter_ns=lambda: clock))
+    monkeypatch.setattr(execute, "elf_encode", encode_and_advance)
+    monkeypatch.setattr(execute, "elf_decode", decode_and_measure)
+    config = {"selection": 1, "repetitions": 1, "min_encode_ms": 100, "min_decode_ms": 100,
+              "input": _source(tmp_path, np.arange(32, dtype=np.float64)), "execution": {"warmup": 0}}
+    record = _run(tmp_path, config, "deadline")
+    assert record["encode_repetitions"] == len(encoded_frames) == 2
+    assert record["encode_stop_reason"] == "extension_cap"
+    assert record["encode_target_met"] is False
+    assert record["decode_repetitions"] == len(decoded_frames) == 3
+    assert record["decode_stop_reason"] == "target_met"
+    assert all(frame is encoded_frames[0] for frame in decoded_frames)
+    assert (tmp_path / "deadline" / "frame.bin").read_bytes() == encoded_frames[0]
+
+
+def test_table_timing_keeps_unequal_group_samples(tmp_path, monkeypatch):
+    encode, decode = execute.elf_encode, execute.elf_decode
+    calls = {}
+
+    def measured_encode(*args, **kwargs):
+        frame, lengths, _, _ = encode(*args, **kwargs)
+        first_value = np.frombuffer(args[3], dtype="<f8")[0]
+        calls[frame] = [first_value, 0]
+        return frame, lengths, 100_000_000, 100_000_000
+
+    def measured_decode(*args, **kwargs):
+        first_value, count = calls[args[3]]
+        calls[args[3]][1] += 1
+        restored, _, _ = decode(*args, **kwargs)
+        elapsed = 100_000_000 if first_value == 0 else (0 if count == 0 else 50_000_000)
+        return restored, elapsed, elapsed
+
+    monkeypatch.setattr(execute, "elf_encode", measured_encode)
+    monkeypatch.setattr(execute, "elf_decode", measured_decode)
+    x = np.arange(32, dtype=np.float64)
+    record = _run(tmp_path, {"selection": 1, "repetitions": 2, "min_decode_ms": 100,
+                             "input": _source(tmp_path, np.column_stack((x, x + 100))),
+                             "execution": {"warmup": 0}, "delivery": {"columns": "separate"}}, "table")
+    assert record["execution"]["timing_scope"] == "sum_of_group_times"
+    assert record["decode_group_repetitions_min"] == 2
+    assert record["decode_group_repetitions_max"] == 4
+    assert [g["decode_repetitions"] for g in record["column_groups"]] == [2, 4]
+    assert record["decode_ns_total"] == 300_000_000
+    assert record["decode_ns_p50"] == 125_000_000
+    assert record["decode_target_met"] is True
+
+
+def test_default_llc_uses_only_the_first_affinity_core(tmp_path, monkeypatch):
+    for cpu, size in ((0, "11M"), (1, "11M"), (8, "12M"), (9, "12M")):
+        cache = tmp_path / f"cpu{cpu}" / "cache"
+        for index, level, capacity in ((3, "2", "1M"), (4, "3", size)):
+            entry = cache / f"index{index}"
+            entry.mkdir(parents=True)
+            (entry / "level").write_text(level)
+            (entry / "size").write_text(capacity)
+            (entry / "shared_cpu_list").write_text("0-1" if cpu < 8 else "8-9")
+    monkeypatch.setattr(execute.sys, "platform", "linux")
+    monkeypatch.setattr(execute.os, "sched_getaffinity", lambda _: {8, 9})
+    monkeypatch.setattr(execute, "Path", lambda path: tmp_path / Path(path).relative_to("/sys/devices/system/cpu"))
+    assert execute._default_llc_bytes() == 12 * 1024 * 1024
+    monkeypatch.setattr(execute.os, "sched_getaffinity", lambda _: set())
+    assert execute._default_llc_bytes() == 11 * 1024 * 1024
+    monkeypatch.setattr(execute.os, "sched_getaffinity", lambda _: {10})
+    assert execute._default_llc_bytes() == 16 * 1024 * 1024
+
+
+def test_corad_tail_uses_only_coded_bytes_for_both_ratios(tmp_path):
+    from analysis.pipeline import process_run_directory
+    from tscb.runner import series
+
+    data = np.random.default_rng(42).normal(size=(450, 2))
+    source = _source(tmp_path, data)
+    training = tmp_path / "training.json"
+    training.write_text(json.dumps({"selection": 80, "input": {**source, "max_rows": 400}, "params": {"nonzero": 3},
+                                   "training": {"tricklet": 40, "atoms": 8, "solver": 0, "max_iter": 2}}))
+    model_dir = tmp_path / "model"
+    series.train(ROOT, training, model_dir)
+    config = {"selection": 80, "repetitions": 1, "input": {**source, "skip_rows": 400, "max_rows": 50},
+              "params": {"model": str(model_dir / "model.bin"), "nonzero": 3}}
+    record = _run(tmp_path, config, "tail")
+    assert record["value_bytes"] == 50 * 2 * 8
+    assert record["coded_rows"] == 40
+    assert record["coded_value_bytes"] == 40 * 2 * 8
+    assert record["compression_ratio_payload"] == 640 / record["payload_bytes"]
+    assert record["compression_ratio_complete_delivery"] == 640 / record["complete_delivery_bytes"]
+    assert record["discarded_input_rows"] == 10 and record["input_coverage_ratio"] == 0.8
+    row = process_run_directory(tmp_path / "tail", data[400:], column="value_1", skip_features=True)
+    assert row["discarded_input_rows"] == 10 and row["input_coverage_ratio"] == 0.8
+    assert row["compared_values"] == 40
+    assert row["bits_per_value"] == 8 * record["payload_bytes"] / 80
+
+@pytest.mark.parametrize("values, valid, recall", [
+    (np.arange(16.), None, None),
+    (np.ones(16), None, None),
+    (np.array([0., 1., 1., 0., 2., 1.]), None, 1.0),
+    (np.array([0., 1., 2., 0., 2., 3.]), [True, True, True, False, True, True], None),
+])
+def test_lossless_error_shape_is_undefined_at_zero_variance(values, valid, recall):
+    result = compute_tier2_error_structure(values, values.copy(), valid_mask=valid, acf_lags=(1, 2))
+    assert result["error_var"] == 0.0
+    for metric in ("error_skew", "error_kurt", "error_acf_1", "error_acf_2"):
+        assert result[metric] is None
+    assert result["local_extrema_recall"] == result["local_extrema_amp_ratio"] == recall
+
+
+@pytest.mark.parametrize("profile, outer, inner, affinity, instrumented, valid", [
+    ("strict-timing", 1, 1, (0,), False, True),
+    ("strict-timing", 2, 1, (0,), False, False),
+    ("strict-timing", 1, 2, (0,), False, False),
+    ("strict-timing", 1, 1, (), False, False),
+    ("strict-timing", 1, 1, (0, 1), False, False),
+    ("strict-timing", 1, 1, (0,), True, False),
+    ("cr-full", 2, 1, (0,), False, False),
+    ("cr-full", 1, 1, (0,), False, False),
+    ("quick", 1, 1, (0,), False, False),
+    ("lossless", 1, 1, (0,), False, False),
+])
+def test_timing_valid_requires_single_core_native_exclusive_profile(
+        monkeypatch, profile, outer, inner, affinity, instrumented, valid):
+    from analysis import pipeline
+
+    monkeypatch.setattr(pipeline, "is_instrumented_build", lambda _: instrumented)
+    audit = pipeline._execution_audit(affinity, None, inner, outer_max_procs=outer, profile=profile)
+    assert audit["timing_valid"] is valid
+    assert audit["outer_max_procs"] == outer and audit["profile"] == profile
+
+
+@pytest.mark.parametrize("masked, expected_error, bound_met", [(False, 8., False), (True, 0.25, True)])
+def test_analysis_checks_bound_over_all_valid_columns(tmp_path, masked, expected_error, bound_met):
+    from analysis.pipeline import process_run_directory
+
+    fed = np.arange(24, dtype="<f8").reshape(8, 3)
+    decoded = fed.copy()
+    decoded[:, 0] += .25
+    decoded[5, 2] += 8.
+    record = {"selection": "31", "codec": "ZFP", "bound_met": True,
+              "quality": {"integrity_status": "ok"}}
+    frame = {"columns": ["one", "two", "three"], "dtype": "float64", "rows": len(fed),
+             "zfp_mode": "accuracy", "zfp_parameter": .5}
+    (tmp_path / "records.json").write_text(json.dumps(record))
+    (tmp_path / "frame.json").write_text(json.dumps(frame))
+    decoded.tofile(tmp_path / "recovered.bin")
+    valid = np.ones(fed.shape, dtype=bool)
+    valid[5, 2] = not masked
+
+    row = process_run_directory(tmp_path, fed, column="one", codec_valid_mask=valid, skip_features=True)
+    assert row["eval_column"] == "one"
+    assert row["error_bias"] == row["max_abs_error"] == 0.25
+    assert row["out_of_bound_ratio"] == 0.0
+    assert row["max_abs_error_all_cols"] == expected_error
+    assert row["bound_met"] is bound_met
+    assert row["integrity_status"] == ("ok" if bound_met else "bound_violated")
+
+
+def test_analysis_checks_bounds_for_independent_row_windows(tmp_path):
+    from analysis.pipeline import process_run_directory
+
+    fed = np.arange(16, dtype="<f8").reshape(8, 2)
+    decoded = fed.copy()
+    decoded[[1, 5], 1] += 0.75
+    groups = [{"columns": [0, 1], "row_start": start,
+               "frame": {"rows": 4, "zfp_mode": "accuracy", "zfp_parameter": bound}}
+              for start, bound in ((0, 0.5), (4, 1.0))]
+    record = {"selection": "31", "codec": "ZFP", "column_groups": [{}, {}]}
+    frame = {"columns": ["one", "two"], "dtype": "float64", "rows": len(fed), "groups": groups}
+    (tmp_path / "records.json").write_text(json.dumps(record))
+    (tmp_path / "frame.json").write_text(json.dumps(frame))
+    decoded.tofile(tmp_path / "recovered.bin")
+
+    row = process_run_directory(tmp_path, fed, column="one", skip_features=True)
+    assert row["max_abs_error_all_cols"] == 0.75
+    assert row["bound_met"] is False

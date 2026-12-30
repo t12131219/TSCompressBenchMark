@@ -5,26 +5,48 @@ from __future__ import annotations
 import json
 import multiprocessing as mp
 import os
-import shutil
 import tempfile
 import time
+from itertools import zip_longest
 from pathlib import Path
 
 from tscb.runner import execute
 from tscb.inputs.typed_input import WIDTH
 
 from analysis import pipeline
-from analysis.instrumentation import select_physical_cores
+from analysis.instrumentation import affinity
+from analysis.instrumentation.affinity import select_physical_core_groups
 from ._special_tracks import export_track
 from .run_corpus import build_v_case_matrix
 
 
+def _socket(core):
+    try:
+        return int((affinity._CPU_SYSFS / f"cpu{core}/topology/physical_package_id").read_text())
+    except (OSError, ValueError):
+        return 0
+
+
+def _numa_node(core):
+    node = next((affinity._CPU_SYSFS / f"cpu{core}").glob("node[0-9]*"), None)
+    return int(node.name[4:]) if node is not None else _socket(core)
+
+
+def _stream_cores(count):
+    first = tuple(core for (core,) in select_physical_core_groups(count, socket=0))
+    preferred = _socket(first[0])
+    if all(_socket(core) == preferred for core in first):
+        return first
+    sockets = sorted({_socket(core) for core in os.sched_getaffinity(0)})
+    by_socket = [tuple(core for (core,) in select_physical_core_groups(count, socket=socket)
+                       if _socket(core) == socket) for socket in sockets]
+    return tuple(core for group in zip_longest(*by_socket) for core in group if core is not None)[:count]
+
+
 def _stream_worker(conn, start_barrier, end_barrier, root, configs, core, warmup_rounds):
     try:
-        try:
-            os.sched_setaffinity(0, {core})
-        except (AttributeError, OSError):
-            pass
+        os.sched_setaffinity(0, {core})
+        root = Path(root)
         streams = []
         for config in configs:
             if str(config["selection"]) in {"39", "40"}:
@@ -38,43 +60,42 @@ def _stream_worker(conn, start_barrier, end_barrier, root, configs, core, warmup
                 path.unlink(missing_ok=True)
             child_doc = dict(doc)
             child_doc["repetitions"] = 1
-            child_doc["execution"] = {**doc.get("execution", {}), "warmup": 0, "min_encode_ms": 0, "min_decode_ms": 0}
-            temp = Path(tempfile.mkdtemp(prefix="tscb-stream-"))
-            temp.rmdir()
-            try:
-                rec = execute._run_prepared(Path(root), child_doc, prepared, output=temp)
-                meta, wire = execute.read_saved_frame(temp)
-            finally:
-                shutil.rmtree(temp, ignore_errors=True)
-            streams.append((child_doc, prepared, meta, wire, rec))
+            child_doc["execution"] = {**doc.get("execution", {}), "warmup": 0}
+            child_doc["execution"].update(execute._timing_options(child_doc))
+            child_doc.update(min_encode_ms=0, min_decode_ms=0)
+            rec, meta, wire = execute._run_prepared(root, child_doc, prepared)
+            logical = prepared.shape[0] * sum(WIDTH[dtype] for dtype in prepared.dtypes)
+            streams.append((child_doc, prepared, meta, wire, logical, rec["complete_delivery_bytes"]))
         for _ in range(warmup_rounds):
-            for child_doc, prepared, meta, wire, rec in streams:
-                execute._run_prepared(Path(root), child_doc, prepared, encode_only=True)
-                execute._decode_frame(Path(root), dict(meta), wire)
-        conn.send(("ready", sum(x[4]["input_bytes"] for x in streams),
-                         sum(x[4]["complete_delivery_bytes"] for x in streams)))
+            for child_doc, prepared, meta, wire, _, _ in streams:
+                execute._run_prepared(root, child_doc, prepared, encode_only=True)
+                execute._decode_frame(root, dict(meta), wire)
+        conn.send(("ready", sum(x[4] for x in streams), sum(x[5] for x in streams), len(streams)))
         while True:
-            command, deadline, min_rounds = conn.recv()
+            command, min_seconds, min_rounds = conn.recv()
             if command == "stop":
                 return
             start_barrier.wait()
             rounds = 0
             total = 0
             started = time.perf_counter_ns()
-            while rounds < min_rounds or time.perf_counter() < deadline:
+            deadline = started + min_seconds * 1e9
+            while rounds < min_rounds or time.perf_counter_ns() < deadline:
                 if command == "encode":
-                    for child_doc, prepared, meta, wire, rec in streams:
-                        result = execute._run_prepared(Path(root), child_doc, prepared, encode_only=True)
-                        total += rec["input_bytes"]
+                    for child_doc, prepared, meta, wire, logical, _ in streams:
+                        execute._run_prepared(root, child_doc, prepared, encode_only=True)
+                        total += logical
                 else:
-                    for child_doc, prepared, meta, wire, rec in streams:
-                        execute._decode_frame(Path(root), dict(meta), wire)
-                        total += rec["input_bytes"]
+                    for child_doc, prepared, meta, wire, logical, _ in streams:
+                        execute._decode_frame(root, dict(meta), wire)
+                        total += logical
                 rounds += 1
-            elapsed = time.perf_counter_ns() - started
+            ended = time.perf_counter_ns()
             end_barrier.wait()
-            conn.send((command, total, rounds, elapsed))
+            conn.send((command, total, rounds, started, ended))
     except BaseException as exc:
+        start_barrier.abort()
+        end_barrier.abort()
         try:
             conn.send(("error", repr(exc)))
         except Exception:
@@ -110,7 +131,7 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
                                       error_bounds=(), repetitions=1, native_threads=1, delivery_columns="single")
         previous = {}
         for k in threads:
-            cores = select_physical_cores(k)
+            cores = _stream_cores(k)
             assignments = [[] for _ in range(k)]
             if len(configs) >= k:
                 for index, config in enumerate(configs):
@@ -132,23 +153,21 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
                 for item in ready:
                     if item[0] == "error":
                         raise RuntimeError(item[1])
-                total_input = sum(item[1] for item in ready)
+                per_worker_bytes = [item[1] for item in ready]
+                total_input = sum(per_worker_bytes)
                 total_delivery = sum(item[2] for item in ready)
                 metrics = {}
                 for command in ("encode", "decode"):
-                    deadline = time.perf_counter() + min_seconds
                     for conn in conns:
-                        conn.send((command, deadline, min_rounds))
+                        conn.send((command, min_seconds, min_rounds))
                     start_barrier.wait()
-                    t0 = time.perf_counter_ns()
                     end_barrier.wait()
-                    t1 = time.perf_counter_ns()
                     results = [conn.recv() for conn in conns]
                     if any(item[0] == "error" for item in results):
                         raise RuntimeError(next(item[1] for item in results if item[0] == "error"))
                     total = sum(item[1] for item in results)
                     rounds = sum(item[2] for item in results)
-                    wall_s = (t1 - t0) / 1e9
+                    wall_s = (max(item[4] for item in results) - min(item[3] for item in results)) / 1e9
                     metrics[command] = (total, rounds, wall_s)
                 enc_bytes, enc_rounds, wall_s = metrics["encode"]
                 dec_bytes, dec_rounds, decode_wall_s = metrics["decode"]
@@ -157,7 +176,11 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
                 row = {"dataset_path": str(configs[0]["input"]["source"].get("path", "")),
                        "selection": selection, "threads": k, "status": "passed",
                        "timing_valid": True, "cpu_budget": k, "external_workers_observed": k,
-                       "num_streams": len(configs), "total_input_bytes_per_round": total_input,
+                       "num_streams": len(configs), "actual_assigned_streams": sum(item[3] for item in ready),
+                       "numa_nodes_used": len({_numa_node(core) for core in cores}), "cores_used": list(cores),
+                       "total_input_bytes_per_round": total_input, "total_logical_bytes": total_input,
+                       "per_worker_bytes_min": min(per_worker_bytes), "per_worker_bytes_max": max(per_worker_bytes),
+                       "throughput_basis": "logical_input_bytes", "throughput_unit": "GB/s (10^9 B/s)",
                        "aggregate_encode_gbps": aggregate_encode, "aggregate_decode_gbps": aggregate_decode,
                        "per_core_encode_mbps": enc_bytes / k / wall_s / 1e6,
                        "per_core_decode_mbps": dec_bytes / k / decode_wall_s / 1e6,
@@ -176,6 +199,7 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
                 for conn in conns:
                     try: conn.send(("stop", 0, 0))
                     except (BrokenPipeError, EOFError, OSError): pass
+                    conn.close()
                 for proc in processes:
                     proc.join(timeout=10)
                     if proc.is_alive(): proc.terminate(); proc.join()

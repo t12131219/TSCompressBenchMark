@@ -4,7 +4,7 @@ import json, os, struct
 from pathlib import Path
 from analysis.instrumentation import select_physical_core_groups
 from analysis.pipeline import load_registry_index
-from .discover import BenchItem
+from .discover import BenchItem, _timestamp_flags
 from tscb.runner.execute import DUAL_TIME_SELECTIONS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +23,8 @@ WAVE_LIMITS = {
     "12_missing_2d": 100,
     "13_timestamped_tv": 150,
 }
+HEAVY_WIDE_SELECTIONS = {"49", "51", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78"}
+HEAVY_WIDE_WEIGHT = 10
 
 def _load(path, default):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -44,10 +46,10 @@ def physical_core_count(*, allow_ht=False):
     return 1
 
 def _strict(item, whole_second=False):
-    ts = item.timestamps
-    if not ts or len(ts) < 2: return False
-    if whole_second and any(abs(x - round(x)) > 1e-9 for x in ts): return False
-    return all(b > a for a, b in zip(ts, ts[1:]))
+    strict, whole = item.ts_strict_increasing, item.ts_whole_seconds
+    if strict is None or (whole_second and whole is None):
+        strict, whole = _timestamp_flags(item.timestamps or (), item.time_unit)
+    return strict and (not whole_second or whole)
 
 def _hire_block(rows):
     valid = []
@@ -85,6 +87,11 @@ def _load_corad_models(model):
 def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=None, limits=None, _corad_models=None):
     limits = limits or load_limits(); rule = limits.get("rules", {}).get(str(selection), {})
     params = {}
+    is_tv = (not only_v) and item.layout in {"tv", "structured_tv"}
+    if is_tv:
+        allowed = set(limits.get("TV_CAPABLE_SELS") or DUAL_TIME_SELECTIONS) & set(DUAL_TIME_SELECTIONS)
+        if str(selection) not in allowed:
+            return False, "codec does not accept native time axis", params
     if str(selection) == "80":
         if not model:
             return False, "requires --model", params
@@ -109,15 +116,10 @@ def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=
             return False, f"rows {item.row_count} < CORAD tricklet {tricklet}", params
         params["model"] = str(model_path)
         return True, "compatible", params
-    is_tv = (not only_v) and item.layout in {"tv", "structured_tv"}
     mode = "tv" if is_tv else "only-v"
     for key in (item.size_tier, item.layout):
         if str(selection) in set(limits.get("quadratic_exclusion", {}).get(key, [])):
             return False, f"excluded as quadratic on {key}", params
-    if is_tv:
-        allowed = set(limits.get("TV_CAPABLE_SELS") or DUAL_TIME_SELECTIONS) & set(DUAL_TIME_SELECTIONS)
-        if str(selection) not in allowed:
-            return False, "codec does not accept native time axis", params
     if rule.get("time_modes") and mode not in rule["time_modes"]: return False, "requires " + "/".join(rule["time_modes"]), params
     if rule.get("dtype") and item.dtype not in rule["dtype"]: return False, f"dtype {item.dtype} not in {rule['dtype']}", params
     if rule.get("ncols") and item.columns not in rule["ncols"]: return False, f"ncols {item.columns} not in {rule['ncols']}", params
@@ -128,9 +130,11 @@ def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=
     if rule.get("strictly_increasing_whole_second_timestamps") and not _strict(item, True): return False, "timestamps are not strictly increasing whole seconds", params
     if rule.get("tv_strict_increasing") and is_tv and not _strict(item): return False, "timestamps are not strictly increasing", params
     if str(selection) == "79":
-        if item.dtype == "float32" and item.columns == 2: params["pair_layout"] = "morton"
-        elif item.dtype not in {"float32", "int64"} or (item.dtype == "float32" and item.columns not in (1, 2)) or (item.dtype == "int64" and item.columns != 1):
-            return False, "ACD requires float32 with one or two columns, or int64 with one column", params
+        layout = rule.get("layouts", {"float32:2": {"pair_layout": "morton"}, "int64:1": {}, "float64:1": {}})
+        key = f"{item.dtype}:{item.columns}"
+        if key not in layout:
+            return False, "ACD requires one int64 or float64 column, or two float32 columns", params
+        params.update(layout[key])
     if str(selection) in {"81", "82"}:
         block = _hire_block(item.row_count)
         if block is None: return False, "no valid HIRE block_values", params
@@ -158,6 +162,39 @@ def wave_category(item: BenchItem):
     if item.columns <= 1:
         return "01_values_1d_s0_s2"
     return "03_values_2d_wide_s0_s2" if item.columns > 32 else "02_values_2d_narrow_s0_s2"
+
+
+def _work_shape(item):
+    if item.layout == "scientific_field" and item.field_shape and len(item.field_shape) == 2:
+        return item.field_shape
+    return item.row_count, max(item.columns, 1)
+
+
+def _wide_groups(entries, limit):
+    packed = []
+    for item, cases in entries:
+        fast = []
+        for case in cases:
+            if _work_shape(item)[1] >= 32 and case[0]["selection"] in HEAVY_WIDE_SELECTIONS:
+                yield [(item, [case])]
+            else:
+                fast.append(case)
+        if fast:
+            packed.append((item, fast))
+    for start in range(0, len(packed), limit):
+        yield packed[start:start + limit]
+
+
+def _estimated_work(group):
+    work = 0
+    for item, cases in group:
+        rows, columns = _work_shape(item)
+        work += rows * columns * sum(
+            HEAVY_WIDE_WEIGHT if columns >= 32 and config["selection"] in HEAVY_WIDE_SELECTIONS else 1
+            for config, _ in cases
+        )
+    return work
+
 
 @dataclass
 class BenchChunk:
@@ -210,13 +247,16 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
             if not ok:
                 skipped.append({"path": str(item.path), "selection": sel, "reason": reason}); continue
             columns = list(item.columns_list or [f"value_{i + 1}" for i in range(item.columns)])
-            source = {"path": str(item.dataset_path or item.path), "format": item.path.suffix.lower().lstrip("."), "dtype": item.dtype, "columns": columns}
-            if item.path.suffix.lower() in {".csv", ".txt"}:
-                source["header"] = bool((item.metadata or {}).get("_columns"))
-                source["delimiter"] = "," if item.path.suffix.lower() == ".csv" else " "
-                source["decimal"] = "."
-            if item.time_unit: source["time"] = {"column": columns[0] if columns else "timestamp", "unit": item.time_unit}
-            cfg_case = {"selection": sel, "input": {"source": source, "max_rows": None},
+            input_spec = {"max_rows": None}
+            if not item.manifest:
+                source = {"path": str(item.dataset_path or item.path), "format": item.path.suffix.lower().lstrip("."), "dtype": item.dtype, "columns": columns}
+                if item.path.suffix.lower() in {".csv", ".txt"}:
+                    source["header"] = bool((item.metadata or {}).get("_columns"))
+                    source["delimiter"] = "," if item.path.suffix.lower() == ".csv" else " "
+                    source["decimal"] = "."
+                if item.time_unit: source["time"] = {"column": columns[0] if columns else "timestamp", "unit": item.time_unit}
+                input_spec["source"] = source
+            cfg_case = {"selection": sel, "input": input_spec,
                         "delivery": {"time_mode": "tv" if item.layout in {"tv", "structured_tv"} else "only-v"},
                         "params": override, "repetitions": repetitions or cfg.get("repetitions", 1),
                         "execution": {"native_threads": 1, **execution_defaults}}
@@ -233,11 +273,14 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
     for wave, entries in by_wave.items():
         if not entries: continue
         limit = WAVE_LIMITS[wave]
-        for start in range(0, len(entries), limit):
-            group = entries[start:start + limit]
+        wide = any(_work_shape(item)[1] >= 32 for item, _ in entries)
+        groups = (sorted(_wide_groups(entries, limit), key=_estimated_work, reverse=True) if wide else
+                  (entries[start:start + limit] for start in range(0, len(entries), limit)))
+        for group in groups:
             unique = [item for item, _ in group]
             cases = [case for _, item_cases in group for case in item_cases]
-            est = max(0.25, sum(i.row_count * max(i.columns, 1) * max(i.value_bytes, 1) for i in unique) / 1e9)
+            est = max(0.25, sum(rows * columns * max(item.value_bytes, 1)
+                                for item in unique for rows, columns in [_work_shape(item)]) / 1e9)
             wave_rel_bounds = None if error_bounds is not None else (rel_bounds if rel_bounds is not None else (
                 cfg.get("missing_rel_bounds", effective_rel_bounds) if wave in {"11_missing_1d", "12_missing_2d"} else
                 cfg.get("s4_ultralong_rel_bounds", effective_rel_bounds) if wave in {"07_values_1d_s4_ultralong", "08_values_2d_s4_ultralong"} else effective_rel_bounds))
