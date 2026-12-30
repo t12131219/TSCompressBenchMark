@@ -16,6 +16,7 @@ from tscb.inputs.typed_input import WIDTH
 from analysis import pipeline
 from analysis.instrumentation import affinity
 from analysis.instrumentation.affinity import select_physical_core_groups
+from analysis.instrumentation.native_counters import is_instrumented_build
 from ._special_tracks import export_track
 from .run_corpus import build_v_case_matrix
 
@@ -45,7 +46,11 @@ def _stream_cores(count):
 
 def _stream_worker(conn, start_barrier, end_barrier, root, configs, core, warmup_rounds):
     try:
-        os.sched_setaffinity(0, {core})
+        try:
+            os.sched_setaffinity(0, {core})
+            pinned = os.sched_getaffinity(0) == {core}
+        except (AttributeError, OSError):
+            pinned = False
         root = Path(root)
         streams = []
         for config in configs:
@@ -70,7 +75,7 @@ def _stream_worker(conn, start_barrier, end_barrier, root, configs, core, warmup
             for child_doc, prepared, meta, wire, _, _ in streams:
                 execute._run_prepared(root, child_doc, prepared, encode_only=True)
                 execute._decode_frame(root, dict(meta), wire)
-        conn.send(("ready", sum(x[4] for x in streams), sum(x[5] for x in streams), len(streams)))
+        conn.send(("ready", sum(x[4] for x in streams), sum(x[5] for x in streams), len(streams), pinned))
         while True:
             command, min_seconds, min_rounds = conn.recv()
             if command == "stop":
@@ -124,6 +129,7 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
     output_dir.mkdir(parents=True, exist_ok=True)
     selections = tuple(dict.fromkeys(map(str, selections)))
     datasets = tuple(datasets)
+    instrumented = is_instrumented_build(pipeline._build_directory(None))
     rows = []
     ctx = mp.get_context("spawn")
     for selection in selections:
@@ -154,6 +160,7 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
                     if item[0] == "error":
                         raise RuntimeError(item[1])
                 per_worker_bytes = [item[1] for item in ready]
+                all_pinned = all(item[4] for item in ready)
                 total_input = sum(per_worker_bytes)
                 total_delivery = sum(item[2] for item in ready)
                 metrics = {}
@@ -175,7 +182,9 @@ def run_stream_throughput(datasets, output_dir, *, selections, threads=(1, 2, 4,
                 aggregate_decode = dec_bytes / decode_wall_s / 1e9
                 row = {"dataset_path": str(configs[0]["input"]["source"].get("path", "")),
                        "selection": selection, "threads": k, "status": "passed",
-                       "timing_valid": True, "cpu_budget": k, "external_workers_observed": k,
+                       "build_variant": "instrumented" if instrumented else "native",
+                       "affinity_applied": all_pinned, "timing_valid": not instrumented and all_pinned,
+                       "cpu_budget": k, "external_workers_observed": len(ready),
                        "num_streams": len(configs), "actual_assigned_streams": sum(item[3] for item in ready),
                        "numa_nodes_used": len({_numa_node(core) for core in cores}), "cores_used": list(cores),
                        "total_input_bytes_per_round": total_input, "total_logical_bytes": total_input,

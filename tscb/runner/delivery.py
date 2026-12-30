@@ -401,8 +401,10 @@ def run(root, output, plan, load_ns, input_stages, started):
         if 'encode_ns_total' in record['performance']:
             part_metrics.update(repetitions=record['repetitions'], encode_ns_total=record['performance']['encode_ns_total'],
                                 decode_ns_total=record['performance']['decode_ns_total'])
-        if 'codec_options' in record:
-            part_metrics['codec_options'] = record['codec_options']
+        for key in ('codec_options', 'quality', 'serf_quality', 'sz_quality', 'mgard_quality',
+                    'error_bound', 'bound_met'):
+            if key in record:
+                part_metrics[key] = record[key]
         if 'native_queries' in record['performance']:
             part_metrics['native_queries'] = record['performance']['native_queries']
         if plan.independent_rows is not None:

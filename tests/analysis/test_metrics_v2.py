@@ -598,3 +598,85 @@ def test_analysis_checks_bounds_for_independent_row_windows(tmp_path):
     row = process_run_directory(tmp_path, fed, column="one", skip_features=True)
     assert row["max_abs_error_all_cols"] == 0.75
     assert row["bound_met"] is False
+
+
+@pytest.mark.parametrize("selection", ["81", "82"])
+def test_hire_relative_range_native_round_trip(tmp_path, selection):
+    from analysis.pipeline import process_run_directory
+
+    rng = np.random.default_rng(42)
+    first = rng.uniform(-128, 128, 4096)
+    first[:2] = [-128, 128]
+    second = rng.uniform(40, 160, 4096)
+    second[:2] = [40, 160]
+    values = first if selection == "81" else np.column_stack((first, second))
+    config = {"selection": selection, "repetitions": 1, "input": _source(tmp_path, values)}
+    cases = list(run_corpus._relative_cases([(config, {})], (0.001,), "range"))
+    (case, labels), = cases
+    target = 0.001 * np.ptp(values)
+    assert labels["error_bound_requested"] == target
+    assert case["params"]["epsilon"] == labels["hire_native_epsilon"] == target / np.ptp(first)
+    assert case["params"]["block_values"] == 4096
+
+    row, = run_corpus.run_corpus(cases, tmp_path / "corpus", skip_features=True).to_dict("records")
+    assert row["status"] == "ok", row.get("error")
+    restored = np.fromfile(Path(row["run_dir"]) / "recovered.bin", dtype="<f8").reshape(values.shape)
+    assert np.max(np.abs(values - restored)) == row["max_abs_error_all_cols"] <= target
+    assert row["bound_met"] is True
+    assert row["epsilon_used"] == target
+    saved = process_run_directory(Path(row["run_dir"]), values, column=row["column"], skip_features=True)
+    assert saved["epsilon_used"] == target
+    assert saved["bound_met"] is True
+
+
+@pytest.mark.parametrize("selection, params, bound_key", [
+    ("91", {"mode": "ABS", "abs_error_bound": 0.25}, "sz_quality"),
+    ("92", {"mode": "ABS", "abs_error_bound": 0.25}, "sz_quality"),
+    ("93", {"tol": 0.25}, "mgard_quality"),
+    ("94", {"tol": 0.25}, "mgard_quality"),
+    ("31", {"mode": "accuracy", "parameter": 0.25}, "error_bound"),
+    ("12", {"epsilon": 0.25}, "serf_quality"),
+])
+def test_separate_delivery_preserves_native_bounds(tmp_path, selection, params, bound_key):
+    from analysis.pipeline import process_run_directory, run_and_collect
+
+    x = np.linspace(-8, 8, 128)
+    values = np.column_stack((x, np.cos(x)))
+    config = {"selection": selection, "repetitions": 1, "input": _source(tmp_path, values),
+              "delivery": {"columns": "separate"}, "params": params}
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+    run_dir = tmp_path / "run"
+    row = run_and_collect(config_path, run_dir, skip_features=True)
+    record_path = run_dir / "records.json"
+    record = json.loads(record_path.read_text())
+    assert all(bound_key in child for child in record["column_groups"])
+    assert row["epsilon_used"] is not None
+    assert row["bound_met"] is True
+    assert row["bound_check_status"] == "passed"
+
+    if selection == "91":
+        recovered = run_dir / "recovered.bin"
+        decoded = np.fromfile(recovered, dtype="<f8").reshape(values.shape)
+        del record["column_groups"][0][bound_key]
+        record_path.write_text(json.dumps(record))
+
+        def analyze():
+            return process_run_directory(run_dir, values, column="value_1", skip_features=True)
+
+        missing = analyze()
+        assert missing["bound_met"] is None
+        assert missing["bound_check_status"] == "missing_bound"
+
+        decoded[1, 1] += 1
+        decoded.tofile(recovered)
+        violated = analyze()
+        assert violated["bound_met"] is False
+        assert violated["bound_check_status"] == "bound_violated"
+
+        decoded[1, 1] = np.nan
+        decoded.tofile(recovered)
+        nonfinite = analyze()
+        assert nonfinite["observed_retention"] < 1
+        assert nonfinite["bound_met"] is False
+        assert nonfinite["bound_check_status"] == "nonfinite_recovery"

@@ -71,6 +71,7 @@ def main(argv=None):
     bench.add_argument("--main-first", action="store_true")
     bench.add_argument("--size-tiers", nargs="+")
     bench.add_argument("--max-files", type=int)
+    bench.add_argument("--window-rows", type=int, default=None, help="maximum rows per benchmark input")
     bench.add_argument("--max-procs", type=int)
     bench.add_argument("--allow-ht", action="store_true")
     bench.add_argument("--min-free-ram-gb", type=float, default=6.0)
@@ -128,16 +129,22 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "bench":
+            if args.window_rows is not None and args.window_rows < 1:
+                parser.error("--window-rows must be a positive integer")
             items = discover(args.input)
             if not items:
                 parser.error("tscb: bench: no supported .csv, .txt, or .npy files found")
             if args.error_bounds is not None and args.rel_error_bounds is not None:
                 parser.error("--error-bounds and --rel-error-bounds are mutually exclusive")
+            bench_args = vars(args).copy()
+            if args.window_rows is None:
+                bench_args.pop("window_rows")
             plan = build_plan(items, profile=args.profile, selections=args.selections, limits_path=args.limits,
                               only_v=args.only_v, main_first=args.main_first, size_tiers=args.size_tiers,
                               max_files=args.max_files, max_procs=args.max_procs, allow_ht=args.allow_ht, model=args.model,
                               execution_mode=args.execution_mode, repetitions=args.repetitions,
-                              rel_bounds=args.rel_error_bounds, error_bounds=args.error_bounds, args=vars(args))
+                              rel_bounds=args.rel_error_bounds, error_bounds=args.error_bounds, args=bench_args,
+                              window_rows=args.window_rows)
             if args.dry_run:
                 print(format_dry_run(plan)); return 0
             result = run_plan(plan, args.output, resume=not args.no_resume, min_free_ram_gb=args.min_free_ram_gb,

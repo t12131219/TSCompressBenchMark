@@ -316,84 +316,135 @@ def _merge_wave(output, wave, chunks, *, keep_case_artifacts="compact", keep_wor
     return {"file": f"results/{wave}.csv.gz", "rows": merged}
 
 
-def _audit(output):
+def _audit(output, *, state=None, paired=False, process_ok=True, excluded_files=0):
     output = Path(output)
-    total = passed_rows = failed_rows = skipped_rows = malformed_rows = 0
-    status_counts = Counter()
-    integrity_counts = Counter()
-    invalid_integrity_values = set()
-    bound_counts = Counter()
-    failed_codecs = Counter()
-    skipped_codecs = Counter()
+    status_counts, integrity_counts, bound_counts = Counter(), Counter(), Counter()
+    failed_codecs, skipped_codecs = Counter(), Counter()
+    invalid_integrity_values, invalid_status_values, invalid_bound_values = set(), set(), set()
+    csv_errors = []
     per_wave = []
-    for path in sorted((output / "results").glob("*.csv.gz")):
-        rows = passed = failed = skipped = integrity_ok = bound_false = 0
-        with gzip.open(path, "rt", newline="", encoding="utf-8") as handle:
-            reader = csv.reader(handle)
-            header = next(reader, [])
-            if not header or len(header) != len(set(header)):
-                raise ValueError(f"invalid CSV header: {path}")
-            for values in reader:
-                total += 1
-                rows += 1
-                if len(values) != len(header):
-                    malformed_rows += 1
-                    continue
-                row = dict(zip(header, values))
-                current_status = row.get("status", "unknown")
-                status_counts[current_status] += 1
-                integrity = row.get("integrity_status", "unknown")
-                integrity_counts[integrity] += 1
-                if integrity not in INTEGRITY_VALUES:
-                    invalid_integrity_values.add(integrity)
-                bound_counts[row.get("bound_met", "unknown")] += 1
-                if current_status in {"ok", "passed", "pass", "success"}:
-                    passed += 1
-                elif current_status == "failed":
-                    failed += 1
-                    failed_codecs[row.get("selection", "unknown")] += 1
-                elif current_status in {"skipped", "not_applicable"}:
-                    skipped += 1
-                    skipped_codecs[row.get("selection", "unknown")] += 1
-                if integrity == "ok":
-                    integrity_ok += 1
-                if str(row.get("bound_met", "")).lower() == "false":
-                    bound_false += 1
-        passed_rows += passed
-        failed_rows += failed
-        skipped_rows += skipped
-        per_wave.append({
-            "wave": path.name[:-7],
-            "file": f"results/{path.name}",
-            "rows": rows,
-            "passed": passed,
-            "failed": failed,
-            "skipped": skipped,
-            "integrity_ok": integrity_ok,
-            "bound_met_false": bound_false,
-            "size_bytes": path.stat().st_size,
-        })
+    malformed_rows = unverified_rows = 0
     state_path = output / "_work" / "scheduler_state.json"
-    failed_chunks = []
-    if state_path.is_file():
+    if state is None and not paired and state_path.is_file():
         try:
-            failed_chunks = [entry for entry in json.loads(state_path.read_text(encoding="utf-8")).get("chunks", []) if entry.get("status") == "failed"]
+            state = json.loads(state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            failed_chunks = []
+            process_ok = False
+    state = state or {}
+    failed_chunks = [entry for entry in state.get("chunks", []) if entry.get("status") == "failed"]
     if failed_chunks:
         _write_json(output / "failures" / "failed_chunks.json", failed_chunks)
-    integrity_failed = bool(failed_chunks or invalid_integrity_values or malformed_rows)
-    all_failed = total > 0 and passed_rows == 0 and failed_rows > 0
+
+    expected = state.get("merged_waves", {})
+    results = output / "results"
+    if paired:
+        from analysis.patched_codecs.run_paired import FIELDS
+
+        paths = {"patched_compare": results / "patched_compare.csv"}
+        required = set(FIELDS)
+    else:
+        paths = {path.name[:-7]: path for path in sorted(results.glob("*.csv.gz"))}
+        paths.update({wave: output / entry["file"] for wave, entry in expected.items()})
+        required = {"selection", "status"}
+    for wave, path in paths.items():
+        rows = passed = failed = skipped = integrity_ok = bound_false = 0
+        try:
+            with (open if paired else gzip.open)(path, "rt", newline="", encoding="utf-8") as handle:
+                reader = csv.reader(handle, strict=True)
+                header = next(reader, [])
+                if not required.issubset(header) or "" in header or len(header) != len(set(header)):
+                    csv_errors.append(f"{path.name}: invalid CSV header")
+                for values in reader:
+                    rows += 1
+                    if len(values) != len(header):
+                        malformed_rows += 1
+                        continue
+                    row = dict(zip(header, values))
+                    current_status = row.get("status", "")
+                    status_counts[current_status] += 1
+                    integrity = row.get("integrity_status", "unknown")
+                    bound = row.get("bound_met", "")
+                    bound_counts[row.get("bound_met", "unknown")] += 1
+                    if bound.lower() not in {"", "true", "false"}:
+                        invalid_bound_values.add(bound)
+                    if paired:
+                        operation, _, error_code = current_status.partition(":")
+                        if current_status == "ok":
+                            category, integrity = "passed", "ok"
+                        elif current_status in {"input_domain", "rejected_decimal"}:
+                            category = "skipped"
+                        elif (current_status in {"invalid_output", "not_exact", "bound_violation"}
+                              or (operation in {"encode_error", "decode_error"} and error_code.removeprefix("-").isdecimal())):
+                            category = "failed"
+                            integrity = {"not_exact": "silent_corruption", "bound_violation": "bound_violated"}.get(
+                                current_status, "unknown")
+                        else:
+                            category = None
+                    else:
+                        category = ("passed" if current_status in {"ok", "passed", "pass", "success"} else
+                                    "skipped" if current_status in {"skipped", "not_applicable"} else
+                                    "failed" if current_status == "failed" else None)
+                    if integrity not in INTEGRITY_VALUES:
+                        invalid_integrity_values.add(integrity)
+                    integrity_counts[integrity] += 1
+                    bad_bound = bound.lower() == "false" or integrity == "bound_violated"
+                    bound_false += bad_bound
+                    integrity_ok += integrity == "ok"
+                    unchecked_bound = row.get("bound_check_status") in {
+                        "missing_bound", "missing_input_columns", "no_valid_input", "unaligned"}
+                    unverified_rows += not bad_bound and (integrity in {"", "unknown"}
+                                                          or (integrity == "ok" and unchecked_bound))
+                    codec = row.get("codec" if paired else "selection", "unknown")
+                    if category == "passed":
+                        passed += 1
+                    elif category == "failed":
+                        failed += 1
+                        failed_codecs[codec] += 1
+                    elif category == "skipped":
+                        skipped += 1
+                        skipped_codecs[codec] += 1
+                    else:
+                        invalid_status_values.add(current_status)
+                if not paired and passed and not {"integrity_status", "bound_met"}.issubset(header):
+                    csv_errors.append(f"{path.name}: missing result quality columns")
+        except (OSError, EOFError, csv.Error, UnicodeError) as exc:
+            csv_errors.append(f"{path.name}: {exc}")
+        if wave in expected and rows != expected[wave]["rows"]:
+            csv_errors.append(f"{path.name}: expected {expected[wave]['rows']} rows, found {rows}")
+        per_wave.append({"wave": wave, "file": f"results/{path.name}", "rows": rows, "passed": passed,
+                         "failed": failed, "skipped": skipped, "integrity_ok": integrity_ok,
+                         "bound_met_false": bound_false, "size_bytes": path.stat().st_size if path.is_file() else 0})
+    total = sum(wave["rows"] for wave in per_wave)
+    passed_rows, failed_rows, skipped_rows = (sum(wave[key] for wave in per_wave)
+                                              for key in ("passed", "failed", "skipped"))
+    all_failed_waves = [wave["wave"] for wave in per_wave if wave["rows"] and wave["failed"] == wave["rows"]]
+    csv_structure_ok = not (csv_errors or malformed_rows or invalid_status_values or invalid_integrity_values or invalid_bound_values)
+    scheduler_ok = process_ok and not (failed_chunks or all_failed_waves)
+    codec_quality_summary = {
+        "silent_corruption_rows": integrity_counts["silent_corruption"],
+        "length_mismatch_rows": integrity_counts["length_mismatch"],
+        "bound_violated_rows": sum(wave["bound_met_false"] for wave in per_wave),
+        "unverified_rows": unverified_rows,
+    }
+    quality_issues = any(codec_quality_summary[key] for key in ("silent_corruption_rows", "length_mismatch_rows", "bound_violated_rows"))
     return {
-        "status": "failed" if integrity_failed or all_failed else "passed",
-        "integrity_status": "failed" if integrity_failed else "ok",
+        "status": "passed" if csv_structure_ok and scheduler_ok and (passed_rows or not failed_rows) else "failed",
+        "integrity_status": "corrupted" if not csv_structure_ok else "degraded" if quality_issues else "ok",
+        "csv_structure_ok": csv_structure_ok,
+        "scheduler_ok": scheduler_ok,
+        "codec_quality_summary": codec_quality_summary,
+        "wave_all_failed": bool(all_failed_waves),
+        "all_failed_waves": all_failed_waves,
         "total_rows": total,
         "passed_rows": passed_rows,
         "failed_rows": failed_rows,
         "skipped_rows": skipped_rows,
         "pass_rate": passed_rows / total if total else 0.0,
         "malformed_rows": malformed_rows,
+        "csv_errors": csv_errors,
+        "invalid_status_values": sorted(invalid_status_values),
         "invalid_integrity_values": sorted(invalid_integrity_values),
+        "invalid_bound_values": sorted(invalid_bound_values),
         "status_counts": dict(status_counts),
         "integrity_status_counts": dict(integrity_counts),
         "bound_met_counts": dict(bound_counts),
@@ -401,6 +452,7 @@ def _audit(output):
         "top_skipped_codecs": skipped_codecs.most_common(10),
         "per_wave": per_wave,
         "failed_chunks": failed_chunks,
+        **({"excluded_input_files": excluded_files} if paired else {}),
     }
 
 
@@ -441,10 +493,17 @@ def _summary(output, manifest, audit, *, keep_case_artifacts):
         f"- OOM events: {manifest.get('oom_events', 0)}",
         f"- Fallback events: {len(manifest.get('fallback_events', []))}",
         f"- Artifact retention: `{keep_case_artifacts}`",
+        f"- CSV structure valid: `{audit['csv_structure_ok']}`",
+        f"- Scheduler execution complete: `{audit['scheduler_ok']}`",
+        f"- Result integrity: `{audit['integrity_status']}`",
+    ]
+    if "excluded_input_files" in audit:
+        lines.append(f"- Excluded input files: {audit['excluded_input_files']}")
+    lines.extend([
         "",
         "| Wave | Result File | Rows | Passed | Failed | Skipped | Integrity OK | Bound Violated | Size |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
-    ]
+    ])
     for wave in audit.get("per_wave", []):
         lines.append(
             f"| {wave['wave']} | `{wave['file']}` | {wave['rows']} | {wave['passed']} | "
@@ -454,6 +513,7 @@ def _summary(output, manifest, audit, *, keep_case_artifacts):
     lines.extend([
         "", "## Status breakdown", "", f"`{audit.get('status_counts', {})}`",
         "", "## Integrity breakdown", "", f"`{audit.get('integrity_status_counts', {})}`",
+        "", "## Codec quality", "", f"`{audit['codec_quality_summary']}`",
         "", "## Bound breakdown", "", f"`{audit.get('bound_met_counts', {})}`",
         "", "## Top Failed Codecs", "", f"`{audit.get('top_failed_codecs', [])}`",
         "", "## Top Skipped Codecs", "", f"`{audit.get('top_skipped_codecs', [])}`",
@@ -526,18 +586,20 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
                 paths.append(str(path.resolve()))
         paired = output / "results" / "patched_compare.csv"
         paired.parent.mkdir(parents=True, exist_ok=True)
+        paired.unlink(missing_ok=True)
         process = subprocess.run(
             [sys.executable, "-m", "analysis.patched_codecs.run_paired", "--output", str(paired), "--files", *paths],
             cwd=str(ROOT), capture_output=True, text=True, timeout=timeout,
         )
-        status = "passed" if process.returncode == 0 else "failed"
+        audit = _audit(output, paired=True, process_ok=process.returncode == 0,
+                       excluded_files=len(plan.items) - len(paths))
+        status = audit["status"]
         state = {"status": status, "chunks": [], "merged_waves": {}, "oom_events": 0, "fallback_events": []}
         _write_json(output / "_work" / "scheduler_state.json", state)
         manifest = _manifest(plan, output, state, status, started, build_dir, keep_case_artifacts, keep_work)
         _write_json(output / "run_manifest.json", manifest)
-        audit = {"status": status, "integrity_status": "ok" if status == "passed" else "failed", "total_rows": 0, "passed_rows": 0, "failed_rows": 0, "skipped_rows": 0, "pass_rate": 0.0, "malformed_rows": 0, "invalid_integrity_values": [], "status_counts": {}, "integrity_status_counts": {}, "bound_met_counts": {}, "top_failed_codecs": [], "top_skipped_codecs": [], "per_wave": [], "failed_chunks": []}
         _write_json(output / "audit_summary.json", audit)
-        _write_wave_index(output, [])
+        _write_wave_index(output, audit["per_wave"])
         _summary(output, manifest, audit, keep_case_artifacts=keep_case_artifacts)
         return manifest
 
@@ -727,7 +789,7 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
         _write_json(state_path, state)
 
     failed_chunks = [entry for entry in state["chunks"] if entry.get("status") == "failed"]
-    audit = _audit(output)
+    audit = _audit(output, state=state)
     status = state["status"] = audit["status"]
     state["finished_at"] = time.time()
     _write_json(state_path, state)

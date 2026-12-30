@@ -163,28 +163,40 @@ def _recover(run_dir, *, cpu_affinity=None, build_dir=None):
                cpu_affinity=cpu_affinity, build_dir=build_dir)
 
 
-def _epsilon(record, frame):
-    for source, key in ((frame, "effective_epsilon"), (record.get("serf_quality", {}), "effective_epsilon"),
-                        (record, "error_bound"), (record.get("sz_quality", {}), "error_bound")):
-        if source.get(key) is not None:
-            return source[key]
-    mgard = record.get("mgard_quality", {})
-    if mgard.get("error_bound_metric") == "pointwise-absolute":
-        return mgard.get("error_bound")
-    if frame.get("zfp_mode") == "accuracy":
-        return frame.get("zfp_parameter")
-    selection = str(record["selection"])
+def _epsilon(record, frame, *, labels=None, max_col_range=None):
+    def valid_bound(value):
+        return value is not None and np.isfinite(value) and value >= 0
+
+    selection = str(record.get("selection", frame.get("selection")))
     options = record.get("codec_options", {})
+    if selection in {"81", "82"}:
+        requested = (labels or {}).get("error_bound_requested")
+        if valid_bound(requested):
+            return requested
+        native = options.get("epsilon", record.get("params", {}).get("epsilon"))
+        if valid_bound(native) and valid_bound(max_col_range):
+            bound = native * max_col_range
+            return bound if valid_bound(bound) else None
+        return None
+
+    mgard = record.get("mgard_quality", {})
+    candidates = [frame.get("effective_epsilon"), record.get("serf_quality", {}).get("effective_epsilon"),
+                  record.get("error_bound"), record.get("sz_quality", {}).get("error_bound")]
+    if mgard.get("error_bound_metric") == "pointwise-absolute":
+        candidates.append(mgard.get("error_bound"))
+    if frame.get("zfp_mode") == "accuracy":
+        candidates.append(frame.get("zfp_parameter"))
     if selection in {"63", "64"}:
-        return options.get("effective_gamma")
+        candidates.append(options.get("effective_gamma"))
     if selection in {"83", "84"}:
-        return options.get("effective_epsilon")
+        candidates.append(options.get("effective_epsilon"))
     if selection in {"60", "62"}:
-        return options.get("epsilon")
+        candidates.append(options.get("epsilon"))
     if selection == "87" and options.get("epsilons"):
         layers = options.get("layers_used", frame.get("layers"))
-        return options["epsilons"][layers - 1] if layers else None
-    return None
+        if layers:
+            candidates.append(options["epsilons"][layers - 1])
+    return next((bound for bound in candidates if valid_bound(bound)), None)
 
 
 def _column_index(frame, column):
@@ -372,7 +384,7 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
                           external_concurrency: int = 1, codec_input=None, parent_valid_mask=None,
                           row_mapping=None, hidden_truth=None, drop_missing=False, window_features=None,
                           published=None, codec_valid_mask=None, skip_features: bool = False,
-                          outer_max_procs: int = 1, profile: str | None = None) -> dict:
+                          outer_max_procs: int = 1, profile: str | None = None, labels=None) -> dict:
     """Analyze a saved run, reusing or creating recovered.bin.
 
     Supply original timestamps in Unix milliseconds when recovery expanded
@@ -382,6 +394,7 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     When codec_input is supplied, original_values describes the parent window.
     row_mapping gives the parent row for each prepared input row; parent_valid_mask
     and hidden_truth describe the selected columns of that same parent window.
+    For HIRE sweeps, labels can supply the requested bound in the original units.
     Saved error sequences retain aligned positions, with NaN for missing pairs.
     """
     run_dir = Path(run_dir).resolve()
@@ -447,20 +460,30 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     features, snapshot, multivariate = compute_features() if window_features is None else window_features(compute_features)
 
     child_records = record.get("column_groups", ())
-    group_bounds = []
+    checked_columns = range(fed.shape[1]) if fed.shape[1] > 1 else (column_index,)
+
+    def original_column(index):
+        return fed[:, 0 if fed.shape[1] == 1 else index]
+
+    def group_epsilon(child, child_frame, indices, window):
+        max_col_range = None
+        if (selection in {"81", "82"} and (labels or {}).get("error_bound_requested") is None
+                and all(index in checked_columns for index in indices) and window.start < window.stop):
+            columns = (original_column(index)[window] for index in indices)
+            max_col_range = max(float(values.max()) - float(values.min()) for values in columns)
+        return _epsilon(child, child_frame, labels=labels, max_col_range=max_col_range)
+
     if child_records:
-        column_bounds = [set() for _ in frame["columns"]]
-        for child, group in zip(child_records, frame["groups"], strict=True):
-            bound = _epsilon({**record, **child}, group["frame"])
-            for index in group["columns"]:
-                column_bounds[index].add(bound)
-            if bound is not None:
-                start = group.get("row_start", 0)
-                group_bounds.append((group["columns"], slice(start, start + group["frame"]["rows"]), bound))
-        epsilons = [bounds.pop() if len(bounds) == 1 else None for bounds in column_bounds]
+        groups = [(dict(child, selection=selection), group["frame"], group["columns"],
+                   slice(group.get("row_start", 0), group.get("row_start", 0) + group["frame"]["rows"]))
+                  for child, group in zip(child_records, frame["groups"], strict=True)]
     else:
-        epsilons = [_epsilon(record, frame)] * len(frame["columns"])
-    epsilon = epsilons[column_index]
+        groups = [(record, frame, range(len(frame["columns"])), slice(0, len(fed)))]
+    group_bounds = [group_epsilon(child, child_frame, indices, window)
+                    for child, child_frame, indices, window in groups]
+    selected_bounds = {bound for (_, _, indices, _), bound in zip(groups, group_bounds, strict=True)
+                       if column_index in indices}
+    epsilon = selected_bounds.pop() if len(selected_bounds) == 1 else None
     errors = (aligned_x, aligned_hat) if aligned else (x[:0], x_hat[:0])
     paired_mask = None if valid_mask is None else np.asarray(valid_mask, dtype=bool)[:len(errors[0])]
     tier1 = compute_tier1_extras(*errors, epsilon_used=epsilon, valid_mask=paired_mask)
@@ -468,34 +491,60 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
     paired = np.isfinite(errors[0]) & np.isfinite(errors[1])
     if paired_mask is not None:
         paired &= paired_mask
+
+    def compared_column(index):
+        if index == column_index:
+            return errors[0], errors[1], paired_mask
+        mask = None if codec_valid_mask is None else codec_valid_mask[:len(decoded), index]
+        return original_column(index)[:len(decoded)], decoded[:, index], mask
+
+    pointwise = any(bound is not None for bound in group_bounds) or selection in {
+        "12", "13", "60", "62", "63", "64", "81", "82", "83", "84", "87", "91", "92", "93", "94"
+    } or any(child_frame.get("zfp_mode") == "accuracy" for _, child_frame, _, _ in groups)
+    native_failed = record.get("bound_met") is False or any(child.get("bound_met") is False for child, *_ in groups)
+    bound_met, bound_check_status = None, "missing_bound" if pointwise else "not_applicable"
     column_errors = {column_index: tier1["max_abs_error"]}
-    bound_checks = []
-    if tier1["out_of_bound_ratio"] is not None:
-        bound_checks.append(tier1["out_of_bound_ratio"] == 0)
-    if aligned and fed.shape[1] > 1:
-        for index in range(fed.shape[1]):
-            if index == column_index:
-                continue
-            mask = None if codec_valid_mask is None else codec_valid_mask[:len(decoded), index]
-            error = column_errors[index] = _max_abs_error(fed[:len(decoded), index], decoded[:, index], mask)
-            if error is not None and epsilons[index] is not None:
-                bound_checks.append(error <= epsilons[index])
     if aligned:
-        for indices, window, bound in group_bounds:
+        lost_finite = False
+        for index in checked_columns:
+            raw, restored, mask = compared_column(index)
+            if index != column_index:
+                column_errors[index] = _max_abs_error(raw, restored, mask)
+            if pointwise:
+                lost = np.isfinite(raw) & ~np.isfinite(restored)
+                lost_finite |= bool(np.any(lost if mask is None else lost & mask))
+        exceeded = False
+        for (_, _, indices, window), bound in zip(groups, group_bounds, strict=True):
+            if bound is None:
+                continue
             for index in indices:
-                if index not in column_errors or epsilons[index] is not None:
+                if index not in checked_columns:
                     continue
-                mask = paired_mask if index == column_index else (
-                    None if codec_valid_mask is None else codec_valid_mask[:len(decoded), index])
-                error = _max_abs_error(fed[:len(decoded), index if fed.shape[1] > 1 else 0][window],
-                                       decoded[:, index if fed.shape[1] > 1 else 0][window],
-                                       None if mask is None else mask[window])
-                if error is not None:
-                    bound_checks.append(error <= bound)
+                raw, restored, mask = compared_column(index)
+                if window.start == 0 and window.stop >= len(raw):
+                    if index == column_index and epsilon == bound:
+                        exceeded |= bool(tier1["out_of_bound_ratio"])
+                        continue
+                    error = column_errors[index]
+                else:
+                    error = _max_abs_error(raw[window], restored[window], None if mask is None else mask[window])
+                exceeded |= error is not None and bool(error > bound)
+        if lost_finite:
+            bound_met, bound_check_status = False, "nonfinite_recovery"
+        elif exceeded or native_failed:
+            bound_met, bound_check_status = False, "bound_violated"
+        elif pointwise and None not in group_bounds:
+            if len(checked_columns) != len(frame["columns"]):
+                bound_check_status = "missing_input_columns"
+            elif not any(error is not None for error in column_errors.values()):
+                bound_check_status = "no_valid_input"
+            else:
+                bound_met, bound_check_status = True, "passed"
+    elif native_failed:
+        bound_met, bound_check_status = False, "bound_violated"
+    elif pointwise:
+        bound_check_status = "unaligned"
     max_error = max((error for error in column_errors.values() if error is not None), default=None)
-    bound_met = record.get("bound_met")
-    if bound_checks and bound_met is not False:
-        bound_met = all(bound_checks)
     integrity = (record.get("quality") or {}).get("integrity_status")
     if not aligned:
         integrity = "length_mismatch"
@@ -532,7 +581,7 @@ def process_run_directory(run_dir: Path, original_values: np.ndarray, *, dtype: 
            "delivery_bytes": record.get("complete_delivery_bytes"),
            "eval_column": frame["columns"][column_index],
            "max_abs_error_all_cols": float(max_error) if max_error is not None else None,
-           "bound_met": bound_met, "integrity_status": integrity or "ok",
+           "bound_met": bound_met, "bound_check_status": bound_check_status, "integrity_status": integrity or "ok",
            "error_bound_mode": (
                "abs" if epsilon is not None
                else "lossless" if (
@@ -599,7 +648,7 @@ def run_and_collect(config_path: Path, output_dir: Path, original_values: np.nda
                     external_concurrency: int = 1, codec_input=None, parent_valid_mask=None,
                     row_mapping=None, hidden_truth=None, drop_missing=False, window_features=None,
                     published=None, source_digest=None, skip_features: bool = False,
-                    outer_max_procs: int = 1, profile: str | None = None) -> dict:
+                    outer_max_procs: int = 1, profile: str | None = None, labels=None) -> dict:
     """Run and recover a config; optionally score against its parent window."""
     config_path, output_dir = Path(config_path).resolve(), Path(output_dir).resolve()
     args = () if published is None else ("--dataset", published.dataset_path, "--manifest", published.manifest_path)
@@ -645,7 +694,7 @@ def run_and_collect(config_path: Path, output_dir: Path, original_values: np.nda
                                  codec_valid_mask=codec_valid_mask,
                                  save_error_sequences=save_error_sequences, cpu_affinity=cpu_affinity,
                                  build_dir=build_dir, external_concurrency=external_concurrency,
-                                 skip_features=skip_features, outer_max_procs=outer_max_procs, profile=profile)
+                                 skip_features=skip_features, outer_max_procs=outer_max_procs, profile=profile, labels=labels)
 
 
 def _wide_row(row):

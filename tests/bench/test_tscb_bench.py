@@ -152,9 +152,9 @@ def test_audit_counts_failed_and_skipped_separately(tmp_path):
 
 
 @pytest.mark.parametrize("line, invalid, malformed", [
-    ("8,passed,OK", ["OK"], 0),
+    ("8,passed,OK,", ["OK"], 0),
     ("8,passed", [], 1),
-    ("8,passed,ok,extra", [], 1),
+    ("8,passed,ok,,extra", [], 1),
 ])
 def test_audit_rejects_invalid_integrity_or_row_width(tmp_path, line, invalid, malformed):
     from tscb.bench.scheduler import _audit
@@ -162,9 +162,12 @@ def test_audit_rejects_invalid_integrity_or_row_width(tmp_path, line, invalid, m
     results = tmp_path / "results"
     results.mkdir()
     with gzip.open(results / "wave.csv.gz", "wt", encoding="utf-8") as handle:
-        handle.write(f"selection,status,integrity_status\n7,passed,ok\n{line}\n")
+        handle.write(f"selection,status,integrity_status,bound_met\n7,passed,ok,\n{line}\n")
     audit = _audit(tmp_path)
-    assert audit["status"] == audit["integrity_status"] == "failed"
+    assert audit["status"] == "failed"
+    assert audit["integrity_status"] == "corrupted"
+    assert audit["csv_structure_ok"] is False
+    assert audit["scheduler_ok"] is True
     assert audit["invalid_integrity_values"] == invalid
     assert audit["malformed_rows"] == malformed
 
@@ -456,6 +459,56 @@ def _write_publication(root, *datasets):
         json.dumps({"datasets": [entry for entry, _ in datasets]}), encoding="utf-8")
 
 
+@pytest.mark.parametrize("published", [False, True])
+def test_bench_window_rows(tmp_path, capsys, published):
+    from tscb.cli import main
+
+    values = np.linspace(-1, 1, 5000)
+    source = tmp_path / "signal.npy"
+    if published:
+        source = tmp_path / "datasets_final"
+        _write_publication(source, (_published_entry("signal", values, "1d_values", ["signal"]), values))
+    else:
+        np.save(source, values)
+
+    items = discover([source])
+    unrestricted = build_plan(items, selections=["7", "42"], max_procs=1)
+    assert unrestricted.skipped[0]["reason"] == "rows 5000 > 4096"
+    config, labels = unrestricted.chunks[0].cases[0]
+    assert config["input"]["max_rows"] is None and "window_rows" not in labels
+
+    windowed = build_plan(items, selections=["7", "42"], max_procs=1, window_rows=128)
+    assert not windowed.skipped and windowed.cases == 2
+    assert items[0].row_count == 5000
+    for config, labels in windowed.chunks[0].cases:
+        assert config["input"]["max_rows"] == labels["window_rows"] == 128
+        assert bool(labels["manifest"]) == published
+    oversized = build_plan(items, selections=["7"], max_procs=1, window_rows=6000)
+    config, labels = oversized.chunks[0].cases[0]
+    assert config["input"]["max_rows"] == labels["window_rows"] == 5000
+
+    output = tmp_path / "out"
+    assert main(["bench", "--input", str(source), "--output", str(output), "--selections", "7",
+                 "--window-rows", "128", "--max-procs", "1", "--repetitions", "1", "--min-free-ram-gb", "0"]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "passed"
+    with gzip.open(next((output / "results").glob("*.csv.gz")), "rt", encoding="utf-8") as handle:
+        row, = csv.DictReader(handle)
+    assert row["status"] == "passed" and row["recovery_exact"] == "True"
+    assert row["recovered_rows"] == row["window_rows"] == "128"
+
+
+@pytest.mark.parametrize("window_rows", [0, -1])
+def test_bench_window_rows_must_be_positive(tmp_path, capsys, window_rows):
+    from tscb.cli import main
+
+    with pytest.raises(ValueError, match="positive integer"):
+        build_plan([], window_rows=window_rows)
+    with pytest.raises(SystemExit) as exc:
+        main(["bench", "--input", str(tmp_path), "--output", str(tmp_path / "out"), "--window-rows", str(window_rows)])
+    assert exc.value.code == 2
+    assert "--window-rows must be a positive integer" in capsys.readouterr().err
+
+
 def test_published_tv_and_2d_field_run_relative_bench(tmp_path, monkeypatch):
     from tscb.bench import planner, scheduler
 
@@ -647,7 +700,9 @@ def test_patched_compare_passes_only_planned_1d_files(tmp_path, monkeypatch):
 
     def paired(cases, repeats):
         seen.extend((case.dataset, case.values.tolist()) for case in cases)
-        return []
+        return [{"dataset": case.dataset, "codec": "swing", "status": status, "bound_met": bound}
+                for case in cases for status, bound in (("ok", True), ("bound_violation", False),
+                                                        ("input_domain", None))]
 
     def launch(command, **kwargs):
         assert command[1:3] == ["-m", "analysis.patched_codecs.run_paired"]
@@ -663,3 +718,107 @@ def test_patched_compare_passes_only_planned_1d_files(tmp_path, monkeypatch):
     assert scheduler.run_plan(plan, output)["status"] == "passed"
     assert seen == [(str(path), (np.arange(8) + index).tolist()) for index, path in enumerate(chosen)]
     assert (output / "results/patched_compare.csv").is_file()
+    audit = json.loads((output / "audit_summary.json").read_text())
+    assert (audit["total_rows"], audit["passed_rows"], audit["failed_rows"], audit["skipped_rows"]) == (6, 2, 2, 2)
+    assert audit["excluded_input_files"] == 2
+    assert audit["codec_quality_summary"]["bound_violated_rows"] == 2
+    summary = (output / "SUMMARY.md").read_text()
+    assert "Excluded input files: 2" in summary
+    assert "`results/patched_compare.csv` | 6 | 2 | 2 | 2 |" in summary
+
+
+@pytest.mark.parametrize("selection", ["81", "82"])
+def test_hire_exact_blocks_and_relative_epsilon_limits(tmp_path, selection):
+    from dataclasses import replace
+
+    from analysis.experiments.run_corpus import _relative_cases, run_corpus
+    from tscb.bench.planner import _hire_block
+
+    path = tmp_path / "signal.npy"
+    signal = np.linspace(-128, 128, 5000)
+    values = signal if selection == "81" else np.column_stack((signal, signal / 2))
+    np.save(path, values)
+    item, = discover([path])
+    compatible, _, params = check_compatibility(item, selection)
+    assert compatible
+    assert params["block_values"] == 8
+    assert item.row_count % params["block_values"] == 0
+    assert _hire_block(17) == 1 and _hire_block(1 << 24) == 1 << 23
+    assert check_compatibility(replace(item, row_count=0), selection)[:2] == (
+        False, "no exact HIRE block_values divisor")
+
+    plan = build_plan([item], selections=[selection], max_procs=1, repetitions=1)
+    cases = list(_relative_cases(plan.chunks[0].cases, (0.001, 1e-6, 0.6), "range"))
+    assert cases[0][0]["params"]["block_values"] == 8
+    assert all("epsilon" not in config["params"] and labels["status"] == "skipped"
+               and "normalized epsilon outside" in labels["error"] for config, labels in cases[1:])
+    rows = run_corpus(cases, tmp_path / "runs", skip_features=True).to_dict("records")
+    passed, *skipped = rows
+    assert passed["status"] == "ok", passed.get("error")
+    assert passed["bound_met"] is True
+    assert all(row["status"] == "skipped" for row in skipped)
+    restored = np.fromfile(Path(passed["run_dir"]) / "recovered.bin", dtype="<f8").reshape(values.shape)
+    assert np.max(np.abs(values - restored)) <= 0.001 * np.ptp(values)
+    np.testing.assert_allclose(restored[-8:], values[-8:], rtol=0, atol=0.001 * np.ptp(values))
+
+
+def test_audit_separates_csv_scheduler_and_codec_quality(tmp_path):
+    from tscb.bench.scheduler import _audit
+
+    results = tmp_path / "results"
+    results.mkdir()
+    header = "selection,status,integrity_status,bound_met,bound_check_status\n"
+    with gzip.open(results / "good.csv.gz", "wt") as out:
+        out.write(header + "7,passed,silent_corruption,,not_applicable\n")
+    audit = _audit(tmp_path)
+    assert audit["csv_structure_ok"] is audit["scheduler_ok"] is True
+    assert audit["integrity_status"] == "degraded"
+    assert audit["codec_quality_summary"] == {"silent_corruption_rows": 1, "length_mismatch_rows": 0,
+                                              "bound_violated_rows": 0, "unverified_rows": 0}
+
+    with gzip.open(results / "failed.csv.gz", "wt") as out:
+        out.write(header + "12,failed,unknown,,\n")
+    audit = _audit(tmp_path)
+    assert audit["status"] == "failed"
+    assert audit["csv_structure_ok"] is True and audit["scheduler_ok"] is False
+    assert audit["wave_all_failed"] is True and audit["all_failed_waves"] == ["failed"]
+    assert audit["codec_quality_summary"]["unverified_rows"] == 1
+
+    state = tmp_path / "_work" / "scheduler_state.json"
+    state.parent.mkdir()
+    state.write_text(json.dumps({"merged_waves": {"good": {"file": "results/good.csv.gz", "rows": 2}}}))
+    audit = _audit(tmp_path)
+    assert audit["csv_structure_ok"] is False
+    assert audit["integrity_status"] == "corrupted"
+    assert audit["codec_quality_summary"]["silent_corruption_rows"] == 1
+
+
+@pytest.mark.parametrize("content, field", [
+    ("selection,status,status\n7,passed,passed\n", "csv_errors"),
+    ("selection,status,bound_met\n7,passed,\n", "csv_errors"),
+    ("selection,status,integrity_status,bound_met\n7,pending,unknown,\n", "invalid_status_values"),
+    ("selection,status,integrity_status,bound_met\n7,passed,ok,yes\n", "invalid_bound_values"),
+])
+def test_audit_detects_invalid_csv_columns_and_enums(tmp_path, content, field):
+    from tscb.bench.scheduler import _audit
+
+    results = tmp_path / "results"
+    results.mkdir()
+    with gzip.open(results / "wave.csv.gz", "wt") as out:
+        out.write(content)
+    audit = _audit(tmp_path)
+    assert audit[field]
+    assert audit["csv_structure_ok"] is False and audit["scheduler_ok"] is True
+    assert audit["integrity_status"] == "corrupted"
+
+
+def test_audit_failed_chunk_is_a_scheduler_failure(tmp_path):
+    from tscb.bench.scheduler import _audit
+
+    failed = {"wave": "wave", "chunk": 3, "status": "failed"}
+    audit = _audit(tmp_path, state={"chunks": [failed]})
+    assert audit["failed_chunks"] == [failed]
+    assert audit["scheduler_ok"] is False
+    assert audit["csv_structure_ok"] is True
+    assert audit["integrity_status"] == "ok"
+    assert audit["status"] == "failed"

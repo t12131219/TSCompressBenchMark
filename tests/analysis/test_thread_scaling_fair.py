@@ -1,6 +1,9 @@
 import json
+import multiprocessing as mp
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -54,6 +57,27 @@ def test_external_columns(tmp_path):
     assert rows.timing_valid.all()
 
 
+def test_external_block_skips_incompatible_dtype(tmp_path):
+    rows = thread_scaling.run_thread_scaling([SINGLE], tmp_path, selections=["18", "9"], threads=(1,),
+                                             mode="external-block", max_rows=64, repetitions=5)
+    assert dict(zip(rows.selection, rows.status, strict=True)) == {"9": "passed", "18": "skipped"}
+    assert "dtype float64" in rows.loc[rows.selection == "18", "skip_reason"].item()
+    assert rows.loc[rows.selection == "9", "recovery_exact"].item()
+
+
+def test_external_block_uses_effective_rows_for_compatibility(tmp_path):
+    source = tmp_path / "signal.npy"
+    np.save(source, np.linspace(-1, 1, 4097))
+    full = thread_scaling.run_thread_scaling([source], tmp_path / "full", selections=["42"], threads=(1,),
+                                             mode="external-block", repetitions=5)
+    assert full.status.item() == "skipped"
+    assert full.skip_reason.item() == "rows 4097 > 4096"
+    window = thread_scaling.run_thread_scaling([source], tmp_path / "window", selections=["42"], threads=(1,),
+                                               mode="external-block", max_rows=128, repetitions=5)
+    assert window.status.item() == "passed"
+    assert window.actual_rows.item() == 128
+
+
 def test_compare_keeps_mode_specific_baselines(tmp_path):
     rows = thread_scaling.run_thread_scaling([SINGLE], tmp_path, selections=["31"], threads=(1, 2),
                                              mode="compare", max_rows=64, repetitions=5)
@@ -68,33 +92,45 @@ def test_stream_throughput(tmp_path):
     assert (rows.aggregate_encode_gbps > 0).all()
     assert (rows.aggregate_decode_gbps > 0).all()
     assert rows.loc[rows.threads == 1, "encode_speedup_vs_t1"].eq(1.0).all()
-    assert (tmp_path / "stream_throughput.csv").is_file()
+    assert rows.build_variant.eq("native").all()
+    assert rows.affinity_applied.all() and rows.timing_valid.all()
+    exported = pd.read_csv(tmp_path / "stream_throughput.csv")
+    pd.testing.assert_frame_equal(rows[["build_variant", "affinity_applied", "timing_valid"]],
+                                  exported[["build_variant", "affinity_applied", "timing_valid"]])
+
+
+def test_stream_throughput_with_unpinned_worker(tmp_path, monkeypatch):
+    core, = stream_throughput._stream_cores(1)
+    monkeypatch.setattr(stream_throughput, "_stream_cores", lambda k: (core, 1_000_000)[:k])
+    rows = stream_throughput.run_stream_throughput([SINGLE], tmp_path, selections=["1"], threads=(1, 2),
+                                                   max_rows=64, min_seconds=0.01, min_rounds=1)
+    assert rows.status.eq("passed").all() and rows.build_variant.eq("native").all()
+    assert list(rows.external_workers_observed) == [1, 2]
+    assert list(rows.affinity_applied) == list(rows.timing_valid) == [True, False]
+
+
+def test_stream_throughput_with_instrumented_build(tmp_path, monkeypatch):
+    build = ROOT / "build-instrument"
+    if not (build / "native/codecs/xor/elf-selfstar-native/libtscb_elf.so").is_file():
+        pytest.skip("instrumented ELF build is required")
+    monkeypatch.setenv("BUILD_DIR", str(build))
+    rows = stream_throughput.run_stream_throughput([SINGLE], tmp_path, selections=["1"], threads=(1,),
+                                                   max_rows=64, min_seconds=0.01, min_rounds=1)
+    assert rows.status.item() == "passed" and rows.build_variant.item() == "instrumented"
+    assert rows.affinity_applied.item() and not rows.timing_valid.item()
 
 
 def test_fixed_blocks_use_full_window_and_decoder_metadata(tmp_path, monkeypatch):
-    import numpy as np
-
     source = tmp_path / "full.npy"
     np.save(source, np.linspace(-1, 1, 4099))
     seen = []
-    delivery_bytes = thread_scaling._delivery_bytes
 
-    def check_directory(summaries):
-        blocks = sorted(summaries, key=lambda block: block["index"])
-        directory, offset = [], 0
-        for block in blocks:
-            directory.append({"offset": offset, "length": block["length"], "row_start": block["row_start"],
-                              "rows": block["rows"], "frame": block["frame"]})
-            offset += block["length"]
-        metadata = json.dumps({"format": "tscb-table-v1", "blocks": directory}, ensure_ascii=False,
-                              sort_keys=True, separators=(",", ":")) + "\n"
-        assert "recovery_exact" not in metadata and "max_abs_error" not in metadata
-        sizes = delivery_bytes(summaries)
-        assert sizes == (offset, len(metadata.encode()))
-        seen.append([(block["row_start"], block["rows"], block["length"]) for block in blocks])
-        return sizes
+    def capture_metadata(doc, **kwargs):
+        text = json.dumps(doc, **kwargs)
+        seen.append((json.loads(text), len((text + "\n").encode())))
+        return text
 
-    monkeypatch.setattr(thread_scaling, "_delivery_bytes", check_directory)
+    monkeypatch.setattr(thread_scaling, "json", SimpleNamespace(dump=json.dump, dumps=capture_metadata))
     rows = thread_scaling.main(["--datasets", str(source), "--selections", "1", "--output-dir", str(tmp_path / "out"),
                                 "--mode", "external-block", "--threads", "1", "2", "--fixed-blocks", "4"])
     assert list(rows.num_blocks) == [4, 4]
@@ -105,7 +141,53 @@ def test_fixed_blocks_use_full_window_and_decoder_metadata(tmp_path, monkeypatch
     assert rows.logical_bytes.eq(4099 * 8).all() and rows.bytes_per_block.eq(4099 * 8 / 4).all()
     assert rows.complete_delivery_bytes.nunique() == 1
     assert rows.complete_delivery_bytes.eq(rows.payload_bytes + rows.frame_metadata_bytes).all()
+    metadata, metadata_bytes = seen[0]
+    assert rows.frame_metadata_bytes.eq(metadata_bytes).all()
+    groups = metadata.pop("groups")
+    assert metadata == {"format": "tscb-table-v1", "selection": "1", "version": groups[0]["frame"]["version"],
+                        "codec": "ELF", "dtype": "float64", "column_dtypes": ["float64"], "columns": ["value_1"],
+                        "rows": 4099, "time_delivery": "V", "payload_bytes": int(rows.payload_bytes.iloc[0]),
+                        "shared_time_bytes": None}
+    offset = row_start = 0
+    for group in groups:
+        assert set(group) == {"offset", "length", "row_start", "rows", "frame", "columns", "native_threads"}
+        assert group["offset"] == offset and group["row_start"] == row_start
+        assert group["columns"] == [0] and group["native_threads"] == 1
+        assert group["length"] == group["frame"]["payload_bytes"] and group["rows"] == group["frame"]["rows"]
+        offset += group["length"]
+        row_start += group["rows"]
+    assert offset == metadata["payload_bytes"] and row_start == metadata["rows"]
     assert rows.encode_wall_ns_median.gt(0).all() and rows.decode_wall_ns_median.gt(0).all()
+    exported = pd.read_csv(tmp_path / "out" / "thread_scaling.csv")
+    for kind in ("encode", "decode"):
+        metric = f"{kind}_kernel_work_ns_median"
+        assert rows[metric].gt(0).all()
+        assert list(exported[metric]) == list(rows[metric])
+
+
+def test_external_block_sums_formal_encode_work_before_median(tmp_path, monkeypatch):
+    # Each worker processes two blocks per formal round using known timings.
+    context = mp.get_context("fork")
+    monkeypatch.setattr(thread_scaling, "mp", SimpleNamespace(get_context=lambda _: context))
+    run_prepared = execute._run_prepared
+    calls = 0
+
+    def run_with_timings(root, doc, part, *, encode_only=False):
+        nonlocal calls
+        result = run_prepared(root, doc, part, encode_only=encode_only)
+        if encode_only:
+            calls += 1
+            return {**result, "encode_wall_ns": (1 + (calls - 1) // 2) * part.shape[0]}
+        result[0]["encode_ns_median"] = 1
+        return result
+
+    monkeypatch.setattr(execute, "_run_prepared", run_with_timings)
+    rows = thread_scaling.run_thread_scaling([SINGLE], tmp_path, selections=["1"], threads=(1, 2),
+                                             mode="external-block", max_rows=64, repetitions=5, fixed_blocks=4)
+    two_workers = rows.loc[rows.threads == 2].iloc[0]
+    assert two_workers.encode_kernel_work_ns_warmup == 4
+    assert two_workers.encode_kernel_work_ns_median == 3 * 64
+    assert two_workers.decode_kernel_work_ns_median > 0
 
 
 def test_stream_throughput_across_sockets(tmp_path, monkeypatch):

@@ -6,6 +6,7 @@ from functools import lru_cache
 import gc
 from itertools import islice
 import json
+from math import gcd
 from pathlib import Path
 from queue import Queue
 import subprocess
@@ -29,6 +30,8 @@ from tscb.runner import execute
 
 from ._published_cases import SUITES, manifest_rows, select_rows
 
+
+HIRE_MIN_EPS = 1.0 / (2 * 32767)
 
 _RELATIVE_GRIDS = {"range": (1e-5, 1e-4, 1e-3, 5e-3, 1e-2, 5e-2),
                    "riqd": (1e-4, 1e-3, 1e-2, 5e-2, 1e-1)}
@@ -230,7 +233,7 @@ def _cached_rows(runs, build_dir, audit, save_error_sequences, success_status):
         row = item["row"]
         if (row["status"] in {success_status, "skipped"} and item.get("build_dir") == str(build_dir)
                 and all(row.get(key) == value for key, value in audit.items())):
-            if row["status"] == success_status and "logical_value_bytes" not in row:
+            if row["status"] == success_status and not {"logical_value_bytes", "bound_check_status"} <= row.keys():
                 continue
             if (save_error_sequences and row.get("sample_alignment") == "paired" and (row.get("rmse") or 0) > 0
                     and not (Path(row["run_dir"]) / "error_sequence.npy").is_file()):
@@ -345,7 +348,7 @@ def _run_cases(cases, output_dir, stem, *, resume=False, csv_only=False, enrich=
                                                 external_concurrency=workers, save_error_sequences=save_error_sequences,
                                                 outer_max_procs=outer_max_procs, profile=profile,
                                                 published=dataset, source_digest=binding, window_features=feature_cache,
-                                                skip_features=skip_features, **window_options))
+                                                skip_features=skip_features, labels=labels, **window_options))
             if "error_bound_rel_target" in labels:
                 row.update({key: labels[key] for key in ("error_bound_mode", "error_bound_rel_target")})
                 epsilon = row["epsilon_used"] if row["epsilon_used"] is not None else bound
@@ -445,6 +448,8 @@ def _sweep_scales(values):
 
 
 def _relative_cases(cases, bounds, basis):
+    from tscb.bench.planner import _hire_block
+
     entries = lru_cache(maxsize=4)(index_datasets)
 
     @lru_cache(maxsize=16)
@@ -462,7 +467,15 @@ def _relative_cases(cases, bounds, basis):
             values = np.frombuffer(prepared.column(i), dtype=np.dtype(dtype).newbyteorder("<"))
             mask = pipeline._prepared_valid_mask(prepared, i, values)
             columns.append(values if mask is None else values[mask])
-        return _sweep_scales(columns[0] if len(columns) == 1 else np.concatenate(columns, dtype=np.longdouble))
+        scales = _sweep_scales(columns[0] if len(columns) == 1 else np.concatenate(columns, dtype=np.longdouble))
+        if str(doc["selection"]) in {"81", "82"}:
+            scales["max_col_range"] = max((float(values.max()) - float(values.min())
+                                           for values in columns if len(values)), default=0.0)
+            rows = prepared.shape[0]
+            independent = config.get("delivery", {}).get("independent_rows")
+            block_rows = gcd(rows, independent) if independent and independent < rows else rows
+            scales["hire_block"] = _hire_block(block_rows)
+        return scales
 
     seen = set()
     for config, labels in cases:
@@ -500,7 +513,26 @@ def _relative_cases(cases, bounds, basis):
             epsilon = target * scales[scale_name] if scale_name else 0
             setting = dict(trial, error_bound_rel_target=target, relative_sweep_range=scales["range"],
                            relative_sweep_riqd=scales["riqd"], error_bound_rel_scale=scale_name)
-            if epsilon > 0 and np.isfinite(epsilon):
+            if selection in {"81", "82"}:
+                setting["error_bound_requested"] = epsilon
+                col_range = scales["max_col_range"]
+                if not 0 < epsilon < np.inf or not 0 < col_range < np.inf:
+                    yield config, dict(setting, status="skipped", error="HIRE requires a positive finite sweep scale and column range")
+                    continue
+                norm_eps = target if scale_name == "range" and scales["range"] == col_range else epsilon / col_range
+                setting["hire_native_epsilon"] = norm_eps
+                if not HIRE_MIN_EPS <= norm_eps <= 0.5:
+                    yield config, dict(setting, status="skipped", error="HIRE normalized epsilon outside [1 / (2 * 32767), 0.5]")
+                    continue
+                block = scales["hire_block"]
+                if block is None:
+                    yield config, dict(setting, status="skipped", error="no exact HIRE block_values divisor")
+                    continue
+                requested_block = params.get("block_values", block)
+                if type(requested_block) is int and 0 < requested_block <= block and block % requested_block == 0:
+                    block = requested_block
+                yield {**config, "params": {**params, "epsilon": norm_eps, "block_values": block}}, setting
+            elif epsilon > 0 and np.isfinite(epsilon):
                 yield {**config, "params": {**params, **_parameters(selection, epsilon)}}, setting
             else:
                 yield config, dict(setting, status="skipped", error="relative sweep requires a positive finite scale")

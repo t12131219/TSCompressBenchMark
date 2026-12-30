@@ -87,3 +87,25 @@ def test_build_anchors_is_deterministic_and_writes_disjoint_holdouts(tmp_path, c
     assert cfg["training"]["solver_tolerance"] == 1e-6
     assert not (out1 / "corad_train_configs/corad_train_k2.json").exists()
     assert "Skipping CORAD training for 2 columns" in caplog.text
+
+
+def test_specialized_list_supplements_only_to_minimum(tmp_path):
+    data_root = tmp_path / "data"
+    suite = data_root / "datasets_final"
+    suite.mkdir(parents=True)
+    rows = []
+    for index in range(9):
+        path = suite / f"series_{index}.npy"
+        np.save(path, np.ones((512, 2)))
+        rows.append({"path": path.name, "domain": "d", "subdomain": "s", "layout": "2d_values",
+                     "columns": ["x", "y"], "row_count": 512, "split_group": path.stem})
+    (suite / "canonical_manifest.json").write_text(json.dumps({"datasets": rows}))
+    output = tmp_path / "anchors"
+    build_anchors(data_root, output_dir=output, target_count=1, corad_cols=[2])
+    selected, = json.loads((output / "anchors_manifest.json").read_text())["datasets"]
+    paths = (output / "anchors_2d.txt").read_text().splitlines()
+    assert len(paths) == len(set(paths)) == 6
+    assert selected["path"] in paths
+    train, = json.loads((output / "corad_train_manifest.json").read_text())["datasets"]
+    assert train["path"] not in paths
+    assert train["split_group_disjoint"] is True

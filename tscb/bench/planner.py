@@ -1,5 +1,5 @@
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json, os, struct
 from pathlib import Path
 from analysis.instrumentation import select_physical_core_groups
@@ -52,11 +52,12 @@ def _strict(item, whole_second=False):
     return strict and (not whole_second or whole)
 
 def _hire_block(rows):
-    valid = []
-    for power in range(1, 25):
-        block = 2 ** power; blocks, tail = divmod(rows, block)
-        if blocks and (2 * tail < block or (2 * tail == block and blocks % 2 == 0)): valid.append(block)
-    return max(valid) if valid else None
+    if rows > 0:
+        for power in range(23, -1, -1):
+            block = 1 << power
+            if rows % block == 0:
+                return block
+    return None
 
 def _load_corad_models(model):
     """Return the deterministic CORAD model bank keyed by column count."""
@@ -137,7 +138,7 @@ def check_compatibility(item: BenchItem, selection: str, *, only_v=False, model=
         params.update(layout[key])
     if str(selection) in {"81", "82"}:
         block = _hire_block(item.row_count)
-        if block is None: return False, "no valid HIRE block_values", params
+        if block is None: return False, "no exact HIRE block_values divisor", params
         params["block_values"] = block
     if is_tv and rule.get("timestamp_dtype") and item.metadata and item.metadata.get("time_dtype") not in (None, rule["timestamp_dtype"]):
         return False, f"timestamp dtype must be {rule['timestamp_dtype']}", params
@@ -227,7 +228,13 @@ class BenchPlan:
 
 def build_plan(items, *, profile="quick", selections=None, limits_path=None, only_v=False, main_first=False,
                size_tiers=None, max_files=None, max_procs=None, allow_ht=False, model=None,
-               execution_mode=None, repetitions=None, rel_bounds=None, error_bounds=None, args=None):
+               execution_mode=None, repetitions=None, rel_bounds=None, error_bounds=None, args=None,
+               window_rows=None):
+    if window_rows is not None:
+        if type(window_rows) is not int or window_rows < 1:
+            raise ValueError("window_rows must be a positive integer")
+        if profile == "patched-compare":
+            raise ValueError("--window-rows is not supported by the patched-compare profile")
     limits = load_limits(limits_path); profiles = load_profiles(); cfg = profiles.get(profile, profiles.get("quick", {}))
     corad_models = _load_corad_models(model) if model else None
     effective_rel_bounds = rel_bounds if rel_bounds is not None else (None if error_bounds is not None else cfg.get("rel_bounds"))
@@ -242,12 +249,14 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
     skipped = []; by_wave = {name: [] for name in WAVE_LIMITS}
     for item in ordered:
         wave = wave_category(item); item_cases = []
+        effective_rows = min(item.row_count, window_rows) if window_rows is not None else None
+        window = replace(item, row_count=effective_rows) if effective_rows is not None else item
         for sel in selections:
-            ok, reason, override = check_compatibility(item, sel, only_v=only_v, model=model, limits=limits, _corad_models=corad_models)
+            ok, reason, override = check_compatibility(window, sel, only_v=only_v, model=model, limits=limits, _corad_models=corad_models)
             if not ok:
                 skipped.append({"path": str(item.path), "selection": sel, "reason": reason}); continue
             columns = list(item.columns_list or [f"value_{i + 1}" for i in range(item.columns)])
-            input_spec = {"max_rows": None}
+            input_spec = {"max_rows": effective_rows}
             if not item.manifest:
                 source = {"path": str(item.dataset_path or item.path), "format": item.path.suffix.lower().lstrip("."), "dtype": item.dtype, "columns": columns}
                 if item.path.suffix.lower() in {".csv", ".txt"}:
@@ -266,8 +275,10 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
             labels = {"dataset_id": item.dataset_id or item.path.stem, "path": str(item.path), "dataset_path": str(item.dataset_path or item.path),
                       "manifest": str(item.manifest) if item.manifest else None, "columns": columns, "field_shape": list(item.field_shape) if item.field_shape else None,
                       "pool": item.pool, "size_tier": item.size_tier, "layout": item.layout, "dtype": item.dtype, "wave": wave}
+            if effective_rows is not None:
+                labels["window_rows"] = effective_rows
             item_cases.append((cfg_case, labels))
-        if item_cases: by_wave[wave].append((item, item_cases))
+        if item_cases: by_wave[wave].append((window, item_cases))
     chunks = []
     max_workers = max_procs or cfg.get("max_procs") or physical_core_count(allow_ht=allow_ht)
     for wave, entries in by_wave.items():

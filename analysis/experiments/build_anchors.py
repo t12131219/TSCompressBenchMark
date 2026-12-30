@@ -199,7 +199,9 @@ def build_anchors(data_root, features_dir=None, output_dir=None, target_count=14
     (output_dir / "anchors_subset_rd.json").write_text(json.dumps({"schema":"tscb-anchors-rd-v1","seed":seed,"datasets":rd}, indent=2, sort_keys=True)+"\n", encoding="utf-8")
     def chosen_or_supp(pred, minimum=6):
         current = [r for r in selected if pred(r)]
-        if len(current) < minimum: current += [r for r in _choose([x for x in pool if pred(x)], {y["path"] for y in current}, random.Random(seed)) if r["path"] not in {y["path"] for y in current}]
+        if len(current) < minimum:
+            current += _choose([r for r in pool if pred(r)], {r["path"] for r in current},
+                               random.Random(seed), limit=minimum - len(current))
         return current
     lists = {
         "anchors_2d.txt": chosen_or_supp(lambda r: r.get("layout") not in NON_TV and int(r.get("columns_count",1)) >= 2),
