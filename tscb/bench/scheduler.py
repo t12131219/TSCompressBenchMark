@@ -656,7 +656,8 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
     cap = max_procs
     clean_streak = 0
     oom_streak = 0
-    est_ram_gb = max((c.estimated_ram_gb for c in queue), default=1.0)
+    oom_ram_floor_gb = 0.0
+    est_ram_gb = queue[0].estimated_ram_gb if queue else 1.0
     cooldown_until = 0.0
 
     def launch(chunk, affinity):
@@ -694,9 +695,10 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
             and len(active) < cap
             and free_groups
             and (now >= cooldown_until)
-            and (_mem_available_gb() >= min_free_ram_gb + est_ram_gb or not active)
+            and (_mem_available_gb() >= min_free_ram_gb + max(queue[0].estimated_ram_gb, oom_ram_floor_gb) or not active)
         ):
             chunk = queue.pop(0)
+            est_ram_gb = max(chunk.estimated_ram_gb, oom_ram_floor_gb)
             affinity = free_groups.pop(0)
             proc, chunk, affinity, launched_at = launch(chunk, affinity)
             active[proc] = (chunk, affinity, launched_at)
@@ -732,7 +734,9 @@ def run_plan(plan: BenchPlan, output: Path, *, resume=True, min_free_ram_gb=6.0,
                     oom_streak += 1
                     cap = max(1, cap // 2)
                     cooldown_until = time.time() + min(60, 5 * oom_streak)
-                    est_ram_gb = min(40.0, max(est_ram_gb * 1.8, est_ram_gb + 2.0))
+                    base_ram = max(chunk.estimated_ram_gb, oom_ram_floor_gb)
+                    oom_ram_floor_gb = min(40.0, max(base_ram * 1.8, base_ram + 2.0))
+                    est_ram_gb = oom_ram_floor_gb
                 else:
                     state["fallback_events"].append({
                         "chunk": chunk.index,

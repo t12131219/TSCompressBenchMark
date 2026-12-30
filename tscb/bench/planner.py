@@ -290,8 +290,8 @@ def build_plan(items, *, profile="quick", selections=None, limits_path=None, onl
         for group in groups:
             unique = [item for item, _ in group]
             cases = [case for _, item_cases in group for case in item_cases]
-            est = max(0.25, sum(rows * columns * max(item.value_bytes, 1)
-                                for item in unique for rows, columns in [_work_shape(item)]) / 1e9)
+            est = max(0.25, sum(item.row_count * max(item.columns, 1) * max(item.value_bytes, 1)
+                                for item in unique) / 1e9)
             wave_rel_bounds = None if error_bounds is not None else (rel_bounds if rel_bounds is not None else (
                 cfg.get("missing_rel_bounds", effective_rel_bounds) if wave in {"11_missing_1d", "12_missing_2d"} else
                 cfg.get("s4_ultralong_rel_bounds", effective_rel_bounds) if wave in {"07_values_1d_s4_ultralong", "08_values_2d_s4_ultralong"} else effective_rel_bounds))

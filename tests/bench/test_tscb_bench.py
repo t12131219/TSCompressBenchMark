@@ -822,3 +822,70 @@ def test_audit_failed_chunk_is_a_scheduler_failure(tmp_path):
     assert audit["csv_structure_ok"] is True
     assert audit["integrity_status"] == "ok"
     assert audit["status"] == "failed"
+
+
+def test_scientific_2d_ram_estimate_and_per_chunk_launch_gate(tmp_path, monkeypatch):
+    import tscb.bench.scheduler as sched
+    from tscb.bench.discover import BenchItem
+    from tscb.bench.planner import BenchChunk, BenchPlan, build_plan
+
+    # 2D scientific field: discover sets value_bytes = width * dtype_bytes (14400 = 3600 * 4)
+    sci = BenchItem(
+        path=tmp_path / "sci.npy",
+        dtype="float32",
+        layout="scientific_field",
+        row_count=1800,
+        columns=1,
+        value_bytes=14400,
+        size_tier="spatial_field",
+        dataset_id="SDR-CESM-ATM__demo",
+        field_shape=(1800, 3600),
+    )
+    plan = build_plan([sci], profile="cr-full", selections=["31"], only_v=True)
+    assert plan.chunks
+    # Actual field size is 25.92 MB -> clamped at 0.25 GB, never 3600x inflated (93.3 GB)
+    assert all(c.estimated_ram_gb <= 1.0 for c in plan.chunks)
+
+    # A huge future chunk later in queue must NOT throttle earlier small chunks down to 1 core
+    small_a = BenchChunk([sci], ["31"], [], estimated_ram_gb=0.25, wave="01_values_1d_s0_s2", index=0)
+    small_b = BenchChunk([sci], ["31"], [], estimated_ram_gb=0.25, wave="01_values_1d_s0_s2", index=1)
+    huge_later = BenchChunk([sci], ["31"], [], estimated_ram_gb=120.0, wave="10_scientific_field", index=2)
+    fake_plan = BenchPlan(
+        items=[sci], chunks=[small_a, small_b, huge_later], skipped=[],
+        profile="cr-full", execution_mode="hybrid", physical_core_budget=2, limits={}, args={},
+    )
+    max_concurrent = 0
+    running = []
+
+    class FakeProc:
+        def __init__(self, spec_path):
+            self.spec_path = Path(spec_path)
+            self.returncode = 0
+            self._polls = 0
+            running.append(self)
+            nonlocal max_concurrent
+            max_concurrent = max(max_concurrent, len(running))
+
+        def poll(self):
+            self._polls += 1
+            if self._polls < 2:
+                return None
+            spec = json.loads(self.spec_path.read_text(encoding="utf-8"))
+            out = Path(spec["output"])
+            (out / "chunk.csv").write_text("selection,status,integrity_status,bound_met,bound_check_status\n31,passed,ok,,not_applicable\n", encoding="utf-8")
+            (out / "chunk.done").write_text(json.dumps({"rows": 1}), encoding="utf-8")
+            if self in running:
+                running.remove(self)
+            return 0
+
+        def communicate(self):
+            return ("", "")
+
+    monkeypatch.setattr(sched, "_mem_available_gb", lambda: 50.0)
+    monkeypatch.setattr(sched, "_core_groups", lambda count, allow_ht: tuple((i,) for i in range(count)))
+    monkeypatch.setattr(sched, "_git_commit", lambda: "test")
+    monkeypatch.setattr(sched.subprocess, "Popen", lambda cmd, **kw: FakeProc(cmd[-1]))
+    out_dir = tmp_path / "run_out"
+    manifest = sched.run_plan(fake_plan, out_dir, resume=False, min_free_ram_gb=6.0, keep_work=True)
+    assert max_concurrent == 2
+    assert manifest["status"] == "passed"
