@@ -148,12 +148,15 @@ def cross_channel_correlation_error(x, x_hat, valid_mask=None):
     rows = valid.all(axis=1)
     if rows.sum() < 2:
         return None
+    if x.dtype == x_hat.dtype and np.array_equal(x[rows], x_hat[rows]):
+        return 0.0
 
     def corr(values):
-        values = values[rows].astype(np.longdouble)
+        work_dtype = np.longdouble if values.dtype.kind in "iu" else np.float64
+        values = values[rows].astype(work_dtype, copy=False)
         centered = values - values.mean(axis=0)
         norms = np.linalg.norm(centered, axis=0)
-        unit = np.divide(centered, norms, out=np.zeros_like(centered), where=norms > 0)
+        unit = np.divide(centered, norms, out=np.zeros_like(centered), where=norms > 0).astype(np.float64, copy=False)
         result = unit.T @ unit
         np.fill_diagonal(result, 1)
         return result
